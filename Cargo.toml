@@ -1,0 +1,12 @@
+[workspace]
+members = [
+    "packages/stream-core",
+]
+resolver = "2"
+
+[profile.release]
+opt-level = "z"
+lto = "thin"
+codegen-units = 1
+strip = "symbols"
+panic = "abort"

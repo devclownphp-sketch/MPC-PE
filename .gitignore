@@ -1,0 +1,16 @@
+target/
+apps/windows/mpc-be-1.9.3/_bin/
+apps/windows/mpc-be-1.9.3/.vs/
+apps/installer/_build/
+dist/
+logs/
+*.pdb
+*.obj
+*.lib
+*.exp
+*.ilk
+*.tlog
+*.log
+*.lastbuildstate
+*.user
+!install/MPC-BE-Stream-Portable-Setup.exe
