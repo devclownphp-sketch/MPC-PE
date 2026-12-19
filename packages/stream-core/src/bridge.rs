@@ -16,7 +16,7 @@ use tokio::sync::{Semaphore, mpsc, watch};
 use crate::error::StreamError;
 use crate::logger::log_action;
 use crate::range::{ByteRange, parse_http_range_header};
-use crate::session::StreamSession;
+use crate::session::{ReadRole, StreamSession};
 use crate::url_policy::redact_bridge_path;
 
 type BoxedBody = Box<dyn Body<Data = Bytes, Error = std::io::Error> + Send + Unpin>;
@@ -272,16 +272,18 @@ async fn handle_request(state: Arc<BridgeState>, req: Request<Incoming>) -> Resp
         return text_response(StatusCode::METHOD_NOT_ALLOWED, "method not allowed");
     }
 
-    let range_info = req
-        .headers()
-        .get(http::header::RANGE)
-        .and_then(|v| v.to_str().ok())
-        .unwrap_or("none");
-    let ua_info = req
-        .headers()
-        .get(http::header::USER_AGENT)
-        .and_then(|v| v.to_str().ok())
-        .unwrap_or("-");
+    let range_info = sanitize_log_header(
+        req.headers()
+            .get(http::header::RANGE)
+            .and_then(|v| v.to_str().ok())
+            .unwrap_or("none"),
+    );
+    let ua_info = sanitize_log_header(
+        req.headers()
+            .get(http::header::USER_AGENT)
+            .and_then(|v| v.to_str().ok())
+            .unwrap_or("-"),
+    );
     log_action(
         "bridge",
         &format!(
@@ -323,6 +325,15 @@ fn handle_control_status(state: &BridgeState, headers: &HeaderMap) -> Response<B
     }
 }
 
+const MAX_THROTTLE_BPS: u64 = 10_000_000_000;
+
+fn sanitize_log_header(raw: &str) -> String {
+    raw.chars()
+        .map(|c| if c.is_control() { ' ' } else { c })
+        .take(200)
+        .collect()
+}
+
 fn handle_control_throttle(
     state: &BridgeState,
     query: Option<&str>,
@@ -337,16 +348,29 @@ fn handle_control_throttle(
     }
 
     let mut bps_opt: Option<u64> = None;
-    if let Some(q) = query {
-        for pair in q.split('&') {
-            if let Some((k, v)) = pair.split_once('=') {
-                if k == "bps" {
-                    if let Ok(parsed) = v.trim().parse::<u64>() {
-                        bps_opt = Some(parsed);
-                    }
-                }
-            }
+    let Some(q) = query.filter(|s| !s.is_empty()) else {
+        return text_response(
+            StatusCode::BAD_REQUEST,
+            "missing or invalid bps query parameter",
+        );
+    };
+    for pair in q.split('&') {
+        let Some((k, v)) = pair.split_once('=') else {
+            return text_response(StatusCode::BAD_REQUEST, "malformed query parameter");
+        };
+        if k != "bps" || bps_opt.is_some() {
+            return text_response(
+                StatusCode::BAD_REQUEST,
+                "unexpected or duplicate query parameter",
+            );
         }
+        let Ok(parsed) = v.trim().parse::<u64>() else {
+            return text_response(StatusCode::BAD_REQUEST, "invalid bps value");
+        };
+        if parsed > MAX_THROTTLE_BPS {
+            return text_response(StatusCode::BAD_REQUEST, "bps exceeds maximum allowed cap");
+        }
+        bps_opt = Some(parsed);
     }
     let Some(bps) = bps_opt else {
         return text_response(
@@ -547,17 +571,37 @@ async fn serve_stream_request(
             .unwrap_or_else(|_| text_response(StatusCode::INTERNAL_SERVER_ERROR, "err"));
     }
 
-    let (tx, rx) = mpsc::channel::<Result<Frame<Bytes>, std::io::Error>>(1);
+    let is_probe_req = known_len.is_some_and(|l| l <= 2 * 1024 * 1024);
+    let role = if is_seekable && !is_probe_req {
+        let epoch = state.session.begin_playback_epoch();
+        ReadRole::Playback { epoch }
+    } else if is_seekable {
+        ReadRole::Probe
+    } else {
+        ReadRole::Playback { epoch: 0 }
+    };
+    let playback_epoch_opt = match role {
+        ReadRole::Playback { epoch } if is_seekable => Some(epoch),
+        _ => None,
+    };
+
+    let (tx, rx) = mpsc::channel::<Result<Frame<Bytes>, std::io::Error>>(4);
     let session = state.session.clone();
     let mut shutdown_watch = state.shutdown_tx.subscribe();
+    let mut epoch_watch = session.subscribe_playback_epoch();
 
     tokio::spawn(async move {
-        let step: u64 = 512 * 1024;
+        let step: u64 = 1024 * 1024;
         let mut cursor = serve_range.start;
 
         while cursor <= serve_range.end {
             if *shutdown_watch.borrow() || session.is_cancelled() || tx.is_closed() {
                 break;
+            }
+            if let Some(ep) = playback_epoch_opt {
+                if !session.is_playback_epoch_current(ep) {
+                    break;
+                }
             }
             let remaining = serve_range.end.saturating_sub(cursor).saturating_add(1);
             let req_len = remaining.min(step);
@@ -565,9 +609,23 @@ async fn serve_stream_request(
             let read_res = tokio::select! {
                 _ = shutdown_watch.changed() => break,
                 _ = tx.closed() => break,
+                _ = async {
+                    if let Some(ep) = playback_epoch_opt {
+                        loop {
+                            if *epoch_watch.borrow() != ep {
+                                break;
+                            }
+                            if epoch_watch.changed().await.is_err() {
+                                std::future::pending::<()>().await;
+                            }
+                        }
+                    } else {
+                        std::future::pending::<()>().await;
+                    }
+                } => break,
                 r = async {
                     if is_seekable {
-                        session.read_range(cursor, req_len).await
+                        session.read_range_with_role(cursor, req_len, role).await
                     } else {
                         session.read_sequential_bridge_range(cursor, req_len).await
                     }
@@ -584,6 +642,9 @@ async fn serve_stream_request(
                         break;
                     }
                     cursor = cursor.saturating_add(got);
+                }
+                Err(StreamError::Cancelled) => {
+                    break;
                 }
                 Err(e) => {
                     log_action(

@@ -52,9 +52,17 @@ if (-not $SkipMpcBeRebuild) {
 
 Write-Output "[Windows 3/3] Packaging dist\windows-x64\..."
 Copy-Item "$completeRoot\target\release\stream-core.exe" "$distWin\stream-core.exe" -Force
+$peFfiDll = Join-Path $completeRoot "target\release\pe_ffi.dll"
+if (Test-Path $peFfiDll) {
+    Copy-Item $peFfiDll "$distWin\pe_ffi.dll" -Force
+}
 $mpcVrAx = Join-Path $completeRoot "apps\windows\filters\MpcVideoRenderer64.ax"
 if (Test-Path $mpcVrAx) {
     Copy-Item $mpcVrAx "$distWin\MpcVideoRenderer64.ax" -Force
+}
+$ytDlpExe = Join-Path $completeRoot "apps\windows\tools\yt-dlp.exe"
+if (Test-Path $ytDlpExe) {
+    Copy-Item $ytDlpExe "$distWin\yt-dlp.exe" -Force
 }
 @("LICENSE.txt") | ForEach-Object {
     $src = Join-Path $mpcBeRoot $_

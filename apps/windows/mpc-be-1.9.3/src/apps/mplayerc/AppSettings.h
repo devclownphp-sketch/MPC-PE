@@ -782,6 +782,8 @@ public:
 	UINT			nCS; // Control state for toolbars
 	bool			bStreamHudVisible;
 	UINT			uStreamHudMask;
+	int				nStreamSeekCoalesceMs;
+	int				nPeThemeMode;
 	// Language
 	int				iLanguage;
 	int				iCurrentLanguage;

@@ -1,17 +1,38 @@
 #![forbid(unsafe_code)]
 
 use std::io::{BufRead, Write};
+use std::path::Path;
 
+use pe_hls::dash::parse_dash_mpd;
+use pe_hls::{HlsPlaylist, parse_hls};
+use pe_network::{DlnaDevice, NetworkEntry};
 use serde::{Deserialize, Serialize};
 use stream_core::bridge::LocalBridge;
+use stream_core::hls_session::{AdaptiveBridge, AdaptiveBridgeConfig, is_adaptive_url};
+use stream_core::link_scanner::{
+    ScanInputItem, ScanReport, extract_urls_from_text, find_ytdlp_binary, is_ytdlp_page_url,
+    read_validated_link_file, resolve_with_ytdlp, scan_links,
+};
 use stream_core::logger::{init_logger, log_action};
+use stream_core::net_ops::{
+    SubtitleSearchHit, browse_network_target, cast_dlna_play, cast_dlna_stop, discover_lan_dlna,
+    merge_dual_subtitle_files, search_opensubtitles,
+};
 use stream_core::probe::ResourceMetadata;
 use stream_core::session::{SessionConfig, StreamSession};
+use stream_core::settings_store::PeSettings;
 use stream_core::transport::CustomHeader;
+use stream_core::updater::{
+    CURRENT_VERSION, UpdateCheckResult, UpdateDownloadResult, check_update,
+    download_verified_update,
+};
 use stream_core::url_policy::{UrlPolicy, redact_url, validate_url};
 
 #[derive(Deserialize)]
 struct LaunchRequest {
+    #[serde(default)]
+    mode: Option<String>,
+    #[serde(default)]
     url: String,
     #[serde(default)]
     headers: Vec<HeaderInput>,
@@ -29,6 +50,60 @@ struct LaunchRequest {
     hot_start_max_secs: Option<u64>,
     #[serde(default)]
     filename_hint: Option<String>,
+    #[serde(default)]
+    text: Option<String>,
+    #[serde(default)]
+    file_path: Option<String>,
+    #[serde(default)]
+    prev_entries: Vec<ScanInputItem>,
+    #[serde(default)]
+    yt_dlp_enabled: bool,
+    #[serde(default)]
+    yt_dlp_path: Option<String>,
+    #[serde(default)]
+    current_version: Option<String>,
+    #[serde(default)]
+    api_url_override: Option<String>,
+    #[serde(default)]
+    pinned_pubkey_hex: Option<String>,
+    #[serde(default)]
+    dest_path: Option<String>,
+    #[serde(default)]
+    expected_sha256: Option<String>,
+    #[serde(default)]
+    expected_size: Option<u64>,
+    #[serde(default)]
+    asset_url: Option<String>,
+    #[serde(default)]
+    settings_path: Option<String>,
+    #[serde(default)]
+    settings: Option<PeSettings>,
+    #[serde(default)]
+    hls_text: Option<String>,
+    #[serde(default)]
+    dash_text: Option<String>,
+    #[serde(default)]
+    primary_sub_path: Option<String>,
+    #[serde(default)]
+    secondary_sub_path: Option<String>,
+    #[serde(default)]
+    output_sub_path: Option<String>,
+    #[serde(default)]
+    play_res_x: Option<u32>,
+    #[serde(default)]
+    play_res_y: Option<u32>,
+    #[serde(default)]
+    cast_control_url: Option<String>,
+    #[serde(default)]
+    cast_title: Option<String>,
+    #[serde(default)]
+    cast_timeout_ms: Option<u64>,
+    #[serde(default)]
+    sub_query: Option<String>,
+    #[serde(default)]
+    sub_lang: Option<String>,
+    #[serde(default)]
+    sub_api_key: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -38,12 +113,80 @@ struct HeaderInput {
 }
 
 #[derive(Serialize)]
+struct HlsVariantOut {
+    url: String,
+    bandwidth: u64,
+    width: Option<u32>,
+    height: Option<u32>,
+    frame_rate: Option<f64>,
+    codecs: Option<String>,
+    video_range: String,
+}
+
+#[derive(Serialize)]
+struct HlsSegmentOut {
+    sequence: u64,
+    url: String,
+    duration_secs: f64,
+    discontinuity: bool,
+}
+
+#[derive(Serialize)]
+struct HlsSummaryOut {
+    kind: String,
+    variants: Vec<HlsVariantOut>,
+    rendition_count: usize,
+    segment_count: usize,
+    init_map_url: Option<String>,
+    is_vod_or_ended: bool,
+    total_duration_secs: f64,
+    segments: Vec<HlsSegmentOut>,
+}
+
+#[derive(Serialize)]
+struct DashRepOut {
+    id: String,
+    kind: String,
+    bandwidth: u64,
+    width: Option<u32>,
+    height: Option<u32>,
+    codecs: Option<String>,
+    language: Option<String>,
+    video_range: String,
+}
+
+#[derive(Serialize)]
+struct DashSummaryOut {
+    is_live: bool,
+    duration_secs: Option<f64>,
+    min_buffer_time_secs: Option<f64>,
+    representations: Vec<DashRepOut>,
+}
+
+#[derive(Default, Serialize)]
 struct LaunchResponse {
     ok: bool,
     bridge_url: Option<String>,
     control_url: Option<String>,
     control_token: Option<String>,
     metadata: Option<ResourceMetadata>,
+    report: Option<ScanReport>,
+    update_check: Option<UpdateCheckResult>,
+    update_download: Option<UpdateDownloadResult>,
+    settings: Option<PeSettings>,
+    hls_summary: Option<HlsSummaryOut>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    dash_summary: Option<DashSummaryOut>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    network_entries: Option<Vec<NetworkEntry>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    dlna_devices: Option<Vec<DlnaDevice>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    merged_cues_count: Option<usize>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    cast_status: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    subtitle_hits: Option<Vec<SubtitleSearchHit>>,
     error: Option<String>,
 }
 
@@ -62,7 +205,7 @@ async fn main() {
     }
     drop(locked);
 
-    let req: LaunchRequest = match serde_json::from_str(line.trim()) {
+    let mut req: LaunchRequest = match serde_json::from_str(line.trim()) {
         Ok(r) => r,
         Err(e) => {
             log_action("main", &format!("error: invalid launch JSON: {e}"));
@@ -70,6 +213,537 @@ async fn main() {
             std::process::exit(1);
         }
     };
+
+    if req.mode.as_deref() == Some("parse_hls") {
+        let raw_hls = req.hls_text.unwrap_or_default();
+        let base = if req.url.trim().is_empty() {
+            None
+        } else {
+            match validate_url(&req.url) {
+                Ok(u) => Some(u),
+                Err(e) => {
+                    emit_error(&format!("invalid HLS base URL: {e}"));
+                    std::process::exit(2);
+                }
+            }
+        };
+        match parse_hls(&raw_hls, base.as_ref()) {
+            Ok(HlsPlaylist::Master(master)) => {
+                let variants = master
+                    .variants
+                    .into_iter()
+                    .map(|v| HlsVariantOut {
+                        url: v.url,
+                        bandwidth: v.bandwidth,
+                        width: v.resolution.map(|r| r.width),
+                        height: v.resolution.map(|r| r.height),
+                        frame_rate: v.frame_rate,
+                        codecs: v.codecs,
+                        video_range: format!("{:?}", v.video_range),
+                    })
+                    .collect();
+                emit_response(&LaunchResponse {
+                    ok: true,
+                    hls_summary: Some(HlsSummaryOut {
+                        kind: "master".to_string(),
+                        variants,
+                        rendition_count: master.renditions.len(),
+                        segment_count: 0,
+                        init_map_url: None,
+                        is_vod_or_ended: false,
+                        total_duration_secs: 0.0,
+                        segments: Vec::new(),
+                    }),
+                    ..LaunchResponse::default()
+                });
+            }
+            Ok(HlsPlaylist::Media(media)) => {
+                let seg_count = media.segments.len();
+                let segments = media
+                    .segments
+                    .into_iter()
+                    .take(200)
+                    .map(|s| HlsSegmentOut {
+                        sequence: s.sequence,
+                        url: s.url,
+                        duration_secs: s.duration_secs,
+                        discontinuity: s.discontinuity,
+                    })
+                    .collect();
+                emit_response(&LaunchResponse {
+                    ok: true,
+                    hls_summary: Some(HlsSummaryOut {
+                        kind: "media".to_string(),
+                        variants: Vec::new(),
+                        rendition_count: 0,
+                        segment_count: seg_count,
+                        init_map_url: media.init_map_url,
+                        is_vod_or_ended: media.is_vod_or_ended,
+                        total_duration_secs: media.total_duration_secs,
+                        segments,
+                    }),
+                    ..LaunchResponse::default()
+                });
+            }
+            Err(err) => {
+                emit_error(&err);
+                std::process::exit(2);
+            }
+        }
+        return;
+    }
+
+    if req.mode.as_deref() == Some("parse_dash") {
+        let raw_dash = req.dash_text.unwrap_or_default();
+        let base = if req.url.trim().is_empty() {
+            None
+        } else {
+            match validate_url(&req.url) {
+                Ok(u) => Some(u),
+                Err(e) => {
+                    emit_error(&format!("invalid DASH base URL: {e}"));
+                    std::process::exit(2);
+                }
+            }
+        };
+        match parse_dash_mpd(&raw_dash, base.as_ref()) {
+            Ok(manifest) => {
+                let reps = manifest
+                    .representations
+                    .into_iter()
+                    .map(|r| DashRepOut {
+                        id: r.id,
+                        kind: format!("{:?}", r.kind),
+                        bandwidth: r.bandwidth,
+                        width: r.resolution.map(|res| res.width),
+                        height: r.resolution.map(|res| res.height),
+                        codecs: r.codecs,
+                        language: r.language,
+                        video_range: format!("{:?}", r.video_range),
+                    })
+                    .collect();
+                emit_response(&LaunchResponse {
+                    ok: true,
+                    dash_summary: Some(DashSummaryOut {
+                        is_live: manifest.is_live,
+                        duration_secs: manifest.media_presentation_duration_secs,
+                        min_buffer_time_secs: manifest.min_buffer_time_secs,
+                        representations: reps,
+                    }),
+                    ..LaunchResponse::default()
+                });
+            }
+            Err(err) => {
+                emit_error(&err);
+                std::process::exit(2);
+            }
+        }
+        return;
+    }
+
+    if req.mode.as_deref() == Some("net_browse") {
+        match browse_network_target(&req.url, req.allow_local_targets).await {
+            Ok(entries) => emit_response(&LaunchResponse {
+                ok: true,
+                network_entries: Some(entries),
+                ..LaunchResponse::default()
+            }),
+            Err(err) => {
+                emit_error(&err);
+                std::process::exit(2);
+            }
+        }
+        return;
+    }
+
+    if req.mode.as_deref() == Some("cast_discover") {
+        let timeout_ms = req.cast_timeout_ms.unwrap_or(1200);
+        let devices = tokio::task::spawn_blocking(move || discover_lan_dlna(timeout_ms))
+            .await
+            .unwrap_or_default();
+        emit_response(&LaunchResponse {
+            ok: true,
+            dlna_devices: Some(devices),
+            ..LaunchResponse::default()
+        });
+        return;
+    }
+
+    if req.mode.as_deref() == Some("cast_play") {
+        let Some(ctrl) = req
+            .cast_control_url
+            .as_deref()
+            .filter(|s| !s.trim().is_empty())
+        else {
+            emit_error("missing cast_control_url for cast_play");
+            std::process::exit(2);
+        };
+        let title = req.cast_title.as_deref().unwrap_or("MPC-PE Stream");
+        match cast_dlna_play(ctrl, &req.url, title, req.allow_local_targets).await {
+            Ok(status) => emit_response(&LaunchResponse {
+                ok: true,
+                cast_status: Some(status),
+                ..LaunchResponse::default()
+            }),
+            Err(err) => {
+                emit_error(&err);
+                std::process::exit(2);
+            }
+        }
+        return;
+    }
+
+    if req.mode.as_deref() == Some("cast_stop") {
+        let Some(ctrl) = req
+            .cast_control_url
+            .as_deref()
+            .filter(|s| !s.trim().is_empty())
+        else {
+            emit_error("missing cast_control_url for cast_stop");
+            std::process::exit(2);
+        };
+        match cast_dlna_stop(ctrl, req.allow_local_targets).await {
+            Ok(status) => emit_response(&LaunchResponse {
+                ok: true,
+                cast_status: Some(status),
+                ..LaunchResponse::default()
+            }),
+            Err(err) => {
+                emit_error(&err);
+                std::process::exit(2);
+            }
+        }
+        return;
+    }
+
+    if req.mode.as_deref() == Some("sub_search") {
+        let q = req.sub_query.as_deref().unwrap_or("");
+        let lang = req.sub_lang.as_deref().unwrap_or("en");
+        match search_opensubtitles(q, lang, req.sub_api_key.as_deref()).await {
+            Ok(hits) => emit_response(&LaunchResponse {
+                ok: true,
+                subtitle_hits: Some(hits),
+                ..LaunchResponse::default()
+            }),
+            Err(err) => {
+                emit_error(&err);
+                std::process::exit(2);
+            }
+        }
+        return;
+    }
+
+    if req.mode.as_deref() == Some("sub_merge_dual") {
+        let (Some(p1), Some(p2), Some(out)) = (
+            req.primary_sub_path
+                .as_deref()
+                .filter(|s| !s.trim().is_empty()),
+            req.secondary_sub_path
+                .as_deref()
+                .filter(|s| !s.trim().is_empty()),
+            req.output_sub_path
+                .as_deref()
+                .filter(|s| !s.trim().is_empty()),
+        ) else {
+            emit_error("missing subtitle paths for sub_merge_dual");
+            std::process::exit(2);
+        };
+        match merge_dual_subtitle_files(
+            Path::new(p1),
+            Path::new(p2),
+            Path::new(out),
+            req.play_res_x.unwrap_or(1920),
+            req.play_res_y.unwrap_or(1080),
+        ) {
+            Ok(count) => emit_response(&LaunchResponse {
+                ok: true,
+                merged_cues_count: Some(count),
+                ..LaunchResponse::default()
+            }),
+            Err(err) => {
+                emit_error(&err);
+                std::process::exit(2);
+            }
+        }
+        return;
+    }
+
+    if req.mode.as_deref() == Some("settings_load") {
+        let Some(path_raw) = req
+            .settings_path
+            .as_deref()
+            .filter(|s| !s.trim().is_empty())
+        else {
+            emit_error("missing settings_path for settings_load");
+            std::process::exit(2);
+        };
+        let loaded = PeSettings::load_or_default(Path::new(path_raw));
+        emit_response(&LaunchResponse {
+            ok: true,
+            settings: Some(loaded),
+            ..LaunchResponse::default()
+        });
+        return;
+    }
+
+    if req.mode.as_deref() == Some("settings_save") {
+        let Some(path_raw) = req
+            .settings_path
+            .as_deref()
+            .filter(|s| !s.trim().is_empty())
+        else {
+            emit_error("missing settings_path for settings_save");
+            std::process::exit(2);
+        };
+        let cfg_in = req.settings.unwrap_or_default();
+        match cfg_in.save_atomic(Path::new(path_raw)) {
+            Ok(saved) => {
+                emit_response(&LaunchResponse {
+                    ok: true,
+                    settings: Some(saved),
+                    ..LaunchResponse::default()
+                });
+            }
+            Err(err) => {
+                emit_error(&err);
+                std::process::exit(2);
+            }
+        }
+        return;
+    }
+
+    if req.mode.as_deref() == Some("check_update") {
+        let cur_ver = req
+            .current_version
+            .as_deref()
+            .filter(|s| !s.trim().is_empty())
+            .unwrap_or(CURRENT_VERSION);
+        log_action("updater", &format!("checking updates current={cur_ver}"));
+        match check_update(
+            cur_ver,
+            req.api_url_override.as_deref(),
+            req.pinned_pubkey_hex.as_deref(),
+            req.allow_local_targets,
+        )
+        .await
+        {
+            Ok(res) => {
+                log_action(
+                    "updater",
+                    &format!(
+                        "check complete available={} signed={} latest={:?}",
+                        res.update_available, res.signed_verified, res.latest_version
+                    ),
+                );
+                emit_response(&LaunchResponse {
+                    ok: true,
+                    update_check: Some(res),
+                    ..LaunchResponse::default()
+                });
+            }
+            Err(err) => {
+                log_action("updater", &format!("check failed: {err}"));
+                emit_error(&err);
+                std::process::exit(2);
+            }
+        }
+        return;
+    }
+
+    if req.mode.as_deref() == Some("download_update") {
+        let Some(asset_url) = req.asset_url.as_deref().filter(|s| !s.trim().is_empty()) else {
+            emit_error("missing asset_url for download_update");
+            std::process::exit(2);
+        };
+        let Some(dest_raw) = req.dest_path.as_deref().filter(|s| !s.trim().is_empty()) else {
+            emit_error("missing dest_path for download_update");
+            std::process::exit(2);
+        };
+        log_action("updater", &format!("downloading update to {dest_raw}"));
+        match download_verified_update(
+            asset_url,
+            Path::new(dest_raw),
+            req.expected_size,
+            req.expected_sha256.as_deref(),
+            req.allow_local_targets,
+        )
+        .await
+        {
+            Ok(res) => {
+                log_action(
+                    "updater",
+                    &format!(
+                        "download verified bytes={} sha256={}",
+                        res.size_bytes, res.sha256
+                    ),
+                );
+                emit_response(&LaunchResponse {
+                    ok: true,
+                    update_download: Some(res),
+                    ..LaunchResponse::default()
+                });
+            }
+            Err(err) => {
+                log_action("updater", &format!("download failed: {err}"));
+                emit_error(&err);
+                std::process::exit(2);
+            }
+        }
+        return;
+    }
+
+    if req.mode.as_deref() == Some("scan_links") {
+        let mut truncated = 0usize;
+        let items: Vec<ScanInputItem> = if !req.prev_entries.is_empty() {
+            req.prev_entries
+        } else {
+            let source_text = if let Some(fp) = req.file_path.as_deref().filter(|s| !s.is_empty()) {
+                match read_validated_link_file(Path::new(fp)) {
+                    Ok(t) => t,
+                    Err(err) => {
+                        log_action("scanner", &format!("link file rejected: {err}"));
+                        emit_error(&err);
+                        std::process::exit(2);
+                    }
+                }
+            } else {
+                req.text.unwrap_or_default()
+            };
+            let extracted = extract_urls_from_text(&source_text);
+            truncated = extracted.truncated_count;
+            extracted
+                .urls
+                .into_iter()
+                .map(|url| ScanInputItem {
+                    url,
+                    was_playable: false,
+                    expired_at_ms: None,
+                })
+                .collect()
+        };
+
+        log_action(
+            "scanner",
+            &format!(
+                "scanning count={} truncated={} ytdlp={}",
+                items.len(),
+                truncated,
+                req.yt_dlp_enabled
+            ),
+        );
+        let report = scan_links(
+            items,
+            truncated,
+            req.yt_dlp_enabled,
+            req.yt_dlp_path.as_deref(),
+            req.allow_local_targets,
+        )
+        .await;
+        log_action(
+            "scanner",
+            &format!(
+                "scan done playable={} not_playable={}",
+                report.playable.len(),
+                report.not_playable.len()
+            ),
+        );
+        emit_response(&LaunchResponse {
+            ok: true,
+            report: Some(report),
+            ..LaunchResponse::default()
+        });
+        return;
+    }
+
+    let mut ytdlp_title_override: Option<String> = None;
+    if let Ok(parsed_in) = validate_url(&req.url) {
+        if is_ytdlp_page_url(&parsed_in) {
+            if !req.yt_dlp_enabled {
+                emit_error(
+                    "yt-dlp is disabled (turn on 'Use yt-dlp' to stream YouTube/Twitch/etc.)",
+                );
+                std::process::exit(2);
+            }
+            let Some(bin) = find_ytdlp_binary(req.yt_dlp_path.as_deref()) else {
+                emit_error("yt-dlp.exe not found next to player or in PATH");
+                std::process::exit(2);
+            };
+            match resolve_with_ytdlp(&bin, parsed_in.as_str(), req.allow_local_targets).await {
+                Ok(resolved) => {
+                    req.url = resolved.media_url;
+                    ytdlp_title_override = Some(resolved.title);
+                    if req.filename_hint.is_none() {
+                        let ext = resolved.ext.as_deref().unwrap_or("mp4");
+                        req.filename_hint = Some(format!("stream.{ext}"));
+                    }
+                }
+                Err(e) => {
+                    log_action("main", &format!("yt-dlp resolve failed: {e}"));
+                    emit_error(&e);
+                    std::process::exit(2);
+                }
+            }
+        }
+    }
+
+    let custom_headers: Vec<CustomHeader> = req
+        .headers
+        .into_iter()
+        .map(|h| CustomHeader {
+            name: h.name,
+            value: h.value,
+        })
+        .collect();
+
+    if !req.probe_only && is_adaptive_url(&req.url) {
+        let mut adaptive = match AdaptiveBridge::start(AdaptiveBridgeConfig {
+            url: req.url.clone(),
+            headers: custom_headers,
+            policy: UrlPolicy {
+                allow_local_targets: req.allow_local_targets,
+                ..UrlPolicy::default()
+            },
+            max_rx_bytes_per_sec: req.max_rx_bytes_per_sec.unwrap_or(0),
+        })
+        .await
+        {
+            Ok(b) => b,
+            Err(e) => {
+                log_action("main", &format!("adaptive bridge start failed: {e}"));
+                emit_error(&e.to_string());
+                std::process::exit(2);
+            }
+        };
+
+        let mut meta_out = adaptive.metadata().clone();
+        if meta_out.movie_title.is_none() {
+            meta_out.movie_title = ytdlp_title_override;
+        }
+        emit_response(&LaunchResponse {
+            ok: true,
+            bridge_url: Some(adaptive.bridge_url()),
+            control_url: Some(adaptive.control_url()),
+            control_token: Some(adaptive.control_token().to_string()),
+            metadata: Some(meta_out),
+            ..LaunchResponse::default()
+        });
+        log_action("main", "adaptive HLS/DASH bridge active");
+        let eof_rx = spawn_stdin_eof_watcher();
+        tokio::select! {
+            _ = adaptive.wait_for_shutdown() => {
+                log_action("main", "adaptive shutdown trigger: control/stop");
+            }
+            _ = eof_rx => {
+                log_action("main", "adaptive shutdown trigger: stdin EOF");
+            }
+            _ = tokio::signal::ctrl_c() => {
+                log_action("main", "adaptive shutdown trigger: ctrl_c");
+            }
+        }
+        adaptive.shutdown().await;
+        log_action("main", "stream-core adaptive exited cleanly");
+        return;
+    }
 
     let redacted_url = validate_url(&req.url)
         .map(|u| redact_url(&u))
@@ -81,7 +755,7 @@ async fn main() {
             req.probe_only,
             req.allow_local_targets,
             redacted_url,
-            req.headers.len()
+            custom_headers.len()
         ),
     );
 
@@ -104,14 +778,7 @@ async fn main() {
     if let Some(max_s) = req.hot_start_max_secs {
         cfg.hot_start_max_secs = max_s.clamp(cfg.hot_start_min_secs, 600);
     }
-    cfg.custom_headers = req
-        .headers
-        .into_iter()
-        .map(|h| CustomHeader {
-            name: h.name,
-            value: h.value,
-        })
-        .collect();
+    cfg.custom_headers = custom_headers;
 
     let filename_hint = req
         .filename_hint
@@ -124,7 +791,7 @@ async fn main() {
         .to_string();
 
     if req.probe_only {
-        let meta = match StreamSession::probe_metadata(cfg, Some(&hint_owned)).await {
+        let mut meta = match StreamSession::probe_metadata(cfg, Some(&hint_owned)).await {
             Ok(m) => m,
             Err(e) => {
                 log_action("main", &format!("probe_only failed: {e}"));
@@ -132,19 +799,14 @@ async fn main() {
                 std::process::exit(2);
             }
         };
-        let resp = LaunchResponse {
-            ok: true,
-            bridge_url: None,
-            control_url: None,
-            control_token: None,
-            metadata: Some(meta),
-            error: None,
-        };
-        if let Ok(json_out) = serde_json::to_string(&resp) {
-            let mut stdout = std::io::stdout().lock();
-            let _ = writeln!(stdout, "{json_out}");
-            let _ = stdout.flush();
+        if meta.movie_title.is_none() {
+            meta.movie_title = ytdlp_title_override;
         }
+        emit_response(&LaunchResponse {
+            ok: true,
+            metadata: Some(meta),
+            ..LaunchResponse::default()
+        });
         log_action("main", "probe_only completed cleanly");
         return;
     }
@@ -164,10 +826,9 @@ async fn main() {
         .clone()
         .filter(|s| !s.trim().is_empty())
         .or_else(|| {
-            session
-                .metadata()
-                .movie_title
+            ytdlp_title_override
                 .clone()
+                .or_else(|| session.metadata().movie_title.clone())
                 .filter(|s| !s.trim().is_empty())
                 .map(|t| format!("{t}.mkv"))
         })
@@ -182,35 +843,22 @@ async fn main() {
         }
     };
 
-    let resp = LaunchResponse {
+    let mut meta_out = bridge.session().metadata().clone();
+    if meta_out.movie_title.is_none() {
+        meta_out.movie_title = ytdlp_title_override;
+    }
+
+    emit_response(&LaunchResponse {
         ok: true,
         bridge_url: Some(bridge.bridge_url()),
         control_url: Some(bridge.control_url()),
         control_token: Some(bridge.control_token().to_string()),
-        metadata: Some(bridge.session().metadata().clone()),
-        error: None,
-    };
-
-    if let Ok(json_out) = serde_json::to_string(&resp) {
-        let mut stdout = std::io::stdout().lock();
-        let _ = writeln!(stdout, "{json_out}");
-        let _ = stdout.flush();
-    }
+        metadata: Some(meta_out),
+        ..LaunchResponse::default()
+    });
     log_action("main", "bridge active and waiting for MPC-BE requests");
 
-    let (eof_tx, eof_rx) = tokio::sync::oneshot::channel::<()>();
-    std::thread::spawn(move || {
-        let mut buf = [0u8; 64];
-        let mut stdin = std::io::stdin().lock();
-        loop {
-            match std::io::Read::read(&mut stdin, &mut buf) {
-                Ok(0) | Err(_) => break,
-                Ok(_) => {}
-            }
-        }
-        let _ = eof_tx.send(());
-    });
-
+    let eof_rx = spawn_stdin_eof_watcher();
     tokio::select! {
         _ = bridge.wait_for_shutdown() => {
             log_action("main", "shutdown trigger: control/stop");
@@ -227,18 +875,34 @@ async fn main() {
     log_action("main", "stream-core exited cleanly");
 }
 
-fn emit_error(msg: &str) {
-    let resp = LaunchResponse {
-        ok: false,
-        bridge_url: None,
-        control_url: None,
-        control_token: None,
-        metadata: None,
-        error: Some(msg.to_string()),
-    };
-    if let Ok(json_out) = serde_json::to_string(&resp) {
+fn spawn_stdin_eof_watcher() -> tokio::sync::oneshot::Receiver<()> {
+    let (eof_tx, eof_rx) = tokio::sync::oneshot::channel::<()>();
+    std::thread::spawn(move || {
+        let mut buf = [0u8; 64];
+        let mut stdin = std::io::stdin().lock();
+        loop {
+            match std::io::Read::read(&mut stdin, &mut buf) {
+                Ok(0) | Err(_) => break,
+                Ok(_) => {}
+            }
+        }
+        let _ = eof_tx.send(());
+    });
+    eof_rx
+}
+
+fn emit_response(resp: &LaunchResponse) {
+    if let Ok(json_out) = serde_json::to_string(resp) {
         let mut stdout = std::io::stdout().lock();
         let _ = writeln!(stdout, "{json_out}");
         let _ = stdout.flush();
     }
+}
+
+fn emit_error(msg: &str) {
+    emit_response(&LaunchResponse {
+        ok: false,
+        error: Some(msg.to_string()),
+        ..LaunchResponse::default()
+    });
 }

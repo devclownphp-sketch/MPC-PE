@@ -1,0 +1,15 @@
+[package]
+name = "pe-network"
+version = "0.1.0"
+edition = "2024"
+license = "GPL-3.0-only"
+description = "Pure-Rust WebDAV, HTTP directory index, UNC helper, and UPnP/DLNA discovery and SOAP casting for MPC-PE (Pink Edition)"
+
+[lib]
+name = "pe_network"
+path = "src/lib.rs"
+
+[dependencies]
+pe-types = { path = "../pe-types" }
+serde = { version = "1", features = ["derive"] }
+url = "2"

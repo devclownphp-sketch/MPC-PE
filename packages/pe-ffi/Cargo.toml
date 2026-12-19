@@ -1,0 +1,20 @@
+[package]
+name = "pe-ffi"
+version = "0.1.0"
+edition = "2024"
+license = "GPL-3.0-only"
+description = "C-ABI bridge exposing MPC-PE (Pink Edition) pure-Rust crates to Windows, Linux, Android, and Apple hosts"
+
+[lib]
+name = "pe_ffi"
+crate-type = ["cdylib", "rlib"]
+path = "src/lib.rs"
+
+[dependencies]
+pe-audiotools = { path = "../pe-audiotools" }
+pe-demux-avi = { path = "../pe-demux-avi" }
+pe-demux-mkv = { path = "../pe-demux-mkv" }
+pe-demux-mp4 = { path = "../pe-demux-mp4" }
+pe-demux-mpeg = { path = "../pe-demux-mpeg" }
+pe-subtitles = { path = "../pe-subtitles" }
+pe-types = { path = "../pe-types" }

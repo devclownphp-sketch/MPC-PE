@@ -1,7 +1,9 @@
-# Stream Core Architecture & Integration Reference (`@code_ec`)
+# MPC-PE (Pink Edition) — Core Architecture & Integration Reference (`@code_ec`)
 
-**Author of Stream Core & Windows Plugin:** **@code_ec** ([https://t.me/code_ec](https://t.me/code_ec))  
-**Base Player Attribution:** Upstream **MPC-BE (`1.9.3`)** and **MPC Video Renderer (`0.11.1`)** belong strictly to their original open-source creators (GPLv3). This document covers **only** the streaming engine, integration layer, security design, and portable setup built by `@code_ec`.
+**Author & Publisher:** **@code_ec** ([https://t.me/code_ec](https://t.me/code_ec))  
+**Repository:** [https://github.com/devclownphp-sketch/MPC-PE](https://github.com/devclownphp-sketch/MPC-PE)  
+**Active Beta Release:** `1.9.3.1.9-beta` (`11` Rust crates · `60` `.rs` files · `523,941` B · `60/60` tests · `pe_ffi.dll` `16` C-ABI exports)  
+**Base Player Attribution:** Upstream **MPC-BE (`1.9.3`)** and **MPC Video Renderer (`0.11.1`)** belong strictly to their original open-source creators (GPLv3). This document covers the custom **MPC-PE (Pink Edition)** Rust crates (`pe-types`, `pe-settings`, `pe-audiotools`, `pe-subtitles`, `pe-hls`, `pe-demux-mkv`, `pe-demux-mp4`, `pe-demux-mpeg`, `pe-demux-avi`, `pe-ffi`, and `stream-core`), player integration, updater, security model, and portable setup built by `@code_ec`.
 
 ---
 

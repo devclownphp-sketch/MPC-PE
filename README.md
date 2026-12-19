@@ -1,10 +1,10 @@
-# MPC-BE Stream `1.9.3.1.1` — **Beta Development Branch** (`@code_ec`)
+# MPC-PE (Pink Edition) `1.9.3.2.1-beta` — **Beta Development Branch** (`@code_ec`)
 
-> **Branch Role:** Active **Beta (`beta`)** workspace for multi-platform expansion (targeting `x.x.x.2.5`), efficiency optimizations, and upcoming features. Stable verified releases live on **`main`** (`MPC-BE-Stream-Complete`).
+> **Branch Role:** Active **Beta (`beta`)** workspace for **MPC-PE (Pink Edition)** — a feature-rich multi-platform pure-Rust media player (formerly *MPC-BE Stream / Stream Core*), targeting milestone `x.x.x.2.5`. Stable verified releases live on **`main`** (`MPC-BE-Stream-Complete`).
 
-**Version Format:** `1.9.3.1.1` (`1.9.3` = upstream MPC-BE base version, updated only when upstream MPC-BE updates; `.1.1` = our `@code_ec` Stream Core version, advancing toward `x.x.x.2.5` for the multi-platform goal)  
-**Stream Core & Integration Author:** **@code_ec** ([https://t.me/code_ec](https://t.me/code_ec))  
-**Portable Release:** [install/MPC-BE-Stream-Portable-Setup.exe](install/MPC-BE-Stream-Portable-Setup.exe) (`1.9.3.1.1`)
+**Version Format:** `1.9.3.2.1-beta` (`1.9.3` = upstream MPC-BE base version, updated only when upstream MPC-BE updates; `.2.1` = `@code_ec` MPC-PE version advancing toward `x.x.x.2.5`)  
+**Author & Publisher:** **@code_ec** ([https://t.me/code_ec](https://t.me/code_ec))  
+**Portable Release:** [install/MPC-PE-Portable-Setup.exe](install/MPC-PE-Portable-Setup.exe) (`1.9.3.2.1-beta`, bundles verified `yt-dlp.exe` `2026.12.12`)
 
 ---
 
@@ -54,12 +54,13 @@ Legend: `✅` Full Support &nbsp;|&nbsp; `⚠️` Partial / Caveats &nbsp;|&nbsp
 | **SSRF IP Blocklist + `webpki-roots` TLS + Cross-Origin Secret Strip** | ✅ Built into Rust core + no MRU history | ❌ Keeps recent URLs | ❌ Keeps recent media list | ⚠️ Configurable; allows LAN by default |
 | **Hardware Decoding (`D3D11`/`DXVA2`) + Full Windows GUI Controls** | ✅ Full upstream MPC-BE GUI | ✅ Full GUI | ✅ Full GUI | ⚠️ Minimal OSC / CLI (`mpv.conf` needed) |
 | **Custom Post-Processing Video Shaders & Scaling** | ⚠️ HLSL Shaders + `MPCVR` | ⚠️ HLSL Shaders | ⚠️ Basic effects | ✅ Best (`libplacebo` / Anime4K / interpolation) |
-| **Adaptive `HLS (.m3u8)` / `DASH (.mpd)` & `yt-dlp` Web Pages** | ⚠️ Legacy MPC-BE fallback (`stream-core` direct URLs only) | ⚠️ Basic HLS / external `yt-dlp` | ✅ Native HLS/DASH | ✅ First-class `yt-dlp` + FFmpeg |
+| **Adaptive `HLS (.m3u8)` / `DASH (.mpd)` & `yt-dlp` Web Pages** | ✅ Bundled `yt-dlp.exe` (`2026.12.12`) + pure-Rust `AdaptiveBridge` (auto-bitrate HLS + DASH VOD fMP4) | ⚠️ Basic HLS / external `yt-dlp` | ✅ Native HLS/DASH | ✅ First-class `yt-dlp` + FFmpeg |
 | **HTML Redirect / Ad-Chain Links (`goflix.sbs`, etc.)** | ❌ Requires final direct media URL | ❌ Fails | ❌ Fails | ⚠️ Works on `yt-dlp` supported sites only |
-| **LAN / NAS Browser (`SMB`, `FTP`, `SFTP`, `NFS`, `DLNA`)** | ❌ OS mapped drives / HTTP only | ❌ Windows file paths only | ✅ Built-in browser | ⚠️ Partial (`smb://` / mounts) |
-| **Wireless Casting (`Chromecast` / `AirPlay` / `DLNA Renderer`)** | ❌ Not supported | ❌ Not supported | ✅ Chromecast built-in | ❌ Not supported |
-| **Built-In Online Subtitle Downloader & Dual Subtitles** | ❌ Manual / external subtitles | ❌ External | ✅ Built-in `VLSub` | ⚠️ `secondary-sid` + Lua scripts |
-| **Cross-Platform (`Linux`, `macOS`, `Android`, `iOS`)** | ❌ Windows x64 only | ❌ Windows only | ✅ All platforms | ✅ All major platforms |
+| **LAN / NAS Browser (`WebDAV`, `HTTP Index`, `UNC`, `DLNA`)** | ⚠️ Pure-Rust WebDAV `PROPFIND`, HTTP index, UNC & SSDP (`raw SMBv2/3 & SFTP pending`) | ❌ Windows file paths only | ✅ Built-in browser | ⚠️ Partial (`smb://` / mounts) |
+| **Wireless Casting (`DLNA` / `Chromecast` / `AirPlay`)** | ⚠️ Pure-Rust UPnP/DLNA SSDP + `AVTransport:1` SOAP (`AirPlay 2 / Cast v2 pending`) | ❌ Not supported | ✅ Chromecast built-in | ❌ Not supported |
+| **Built-In Dual Subtitles & Online Search** | ⚠️ Built-in Dual-Subtitle ASS merger (`#FF80BE`) + OpenSubtitles `sub_search` (`Sub Web`, user `OPENSUBTITLES_API_KEY`) | ❌ External | ✅ Built-in `VLSub` | ⚠️ `secondary-sid` + Lua scripts |
+| **Selectable Themes (`Default Black` / `Pink #FF5CA8` / `White`)** | ✅ Live 3-preset Theme selector in `Ctrl+O → HUD / Seek` (zero layout change) + Ed25519 pinned updates | ❌ None | ⚠️ Unsigned/external | ❌ Manual |
+| **Cross-Platform (`Linux`, `macOS`, `Android`, `iOS`)** | ❌ Windows x64 only (queued for `x.x.x.2.5`) | ❌ Windows only | ✅ All platforms | ✅ All major platforms |
 
 > **Neutral Summary:** Use **MPC-BE Stream** on **Windows** for direct `20–150 GB` HTTP/HTTPS HDR movies where multi-connection RAM buffering, pre-Play track/bitrate inspection, live telemetry, and native Windows MPCVR + EVR GUI matter. Use **mpv** for `yt-dlp` web sites, `HLS`/`DASH`, Linux/macOS, or Vulkan `libplacebo` shaders; use **VLC** for `SMB`/NAS browsing, Chromecast, mobile devices, or discs.
 
@@ -79,7 +80,15 @@ Legend: `✅` Full Support &nbsp;|&nbsp; `⚠️` Partial / Caveats &nbsp;|&nbsp
 
 ## Quick Start & Build
 
-- **End-User Portable Installer:** Run [install/MPC-BE-Stream-Portable-Setup.exe](install/MPC-BE-Stream-Portable-Setup.exe) (or silent CLI: `MPC-BE-Stream-Portable-Setup.exe --silent --shortcuts --dir "C:\Your\Folder"`).
+- **Current Pure-Rust Workspace (`packages/` — `11` Crates, `60/60` Tests, Strict `clippy -D warnings`):**
+  - `packages/pe-types/` (`#![forbid(unsafe_code)]`, zero deps) — shared `MPC-PE (Pink Edition)` brand constants, `ReferenceTime`, `FourCc`, HDR/color enums, and bitrate math.
+  - `packages/pe-settings/` (`#![forbid(unsafe_code)]`) — atomic symlink-safe JSON settings store (`settings_load`/`settings_save` IPC).
+  - `packages/pe-audiotools/` (`#![forbid(unsafe_code)]`, zero deps) — `SampleFormat`, PCM converters, TPDF `DitherInt16`, `BassRedirect`, and ITU downmix `Mixer`.
+  - `packages/pe-subtitles/` (`#![forbid(unsafe_code)]`) — BOM/UTF-16 decoder, SRT/WebVTT/SSA/ASS parser & `O(log N + K)` cue scheduler.
+  - `packages/pe-hls/` (`#![forbid(unsafe_code)]`) — HLS `.m3u8` master/media parser, HDR `VIDEO-RANGE`, strict HTTP/HTTPS URI resolver (`parse_hls` IPC).
+  - `packages/pe-demux-mkv/`, `pe-demux-mp4/`, `pe-demux-mpeg/`, `pe-demux-avi/` (`#![forbid(unsafe_code)]`) — pure-Rust MKV/WebM, MP4/MOV (`co64`), MPEG-TS/M2TS, AVI/WAV/FLAC header readers.
+  - `packages/pe-ffi/` (`cdylib` + `pe_ffi.h`) — `16` panic-guarded C-ABI exports, live-loaded in `AboutDlg.cpp`.
+  - `packages/stream-core/` (`#![forbid(unsafe_code)]`, `1.9.0`) — parallel streaming engine, `O(log N)` cache, multi-link scanner + `yt-dlp`, Ed25519 in-place auto-updater (`devclownphp-sketch/MPC-PE`).
 - **Launch Packaged Build:** Double-click `start-player.cmd`.
 - **Full Rebuild from Source (`Windows x64`, requires VS 2022 + Rust stable-msvc):**
   ```cmd

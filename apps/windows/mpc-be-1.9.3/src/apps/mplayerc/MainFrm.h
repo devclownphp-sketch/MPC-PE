@@ -934,10 +934,31 @@ public:
 	bool m_bStreamSeekPending = false;
 	REFERENCE_TIME m_rtStreamPendingSeek = 0;
 
+	std::vector<ScannedStreamItem> m_scannedPlayable;
+	std::vector<ScannedStreamItem> m_scannedNotPlayable;
+	int m_scannedTotalFound = 0;
+	int m_scannedTruncated = 0;
+	bool m_scannedYtDlpAvailable = false;
+	int m_activeScannedIdx = -1;
+	bool m_bNearEndPromptShown = false;
+	bool m_bOpenStreamQueueQueued = false;
+
 	void QueueCoalescedStreamSeek(REFERENCE_TIME rtSeekTo);
+	void OpenStreamDialog(int initialMode);
 
 public:
+	static constexpr UINT WM_OPEN_STREAM_QUEUE_DLG = WM_APP + 210;
 	void LaunchNetworkStream(std::unique_ptr<CStreamClient> client, const CStringW& bridgeUrl, const StreamMetadataInfo& meta, const CStringW& displayTitle);
+	void OpenLocalMediaFile(const CStringW& filePath);
+	void SetScannedStreamResults(const ScanLinksReport& report, int activePlayableIdx = -1);
+	const std::vector<ScannedStreamItem>& GetScannedPlayable() const { return m_scannedPlayable; }
+	const std::vector<ScannedStreamItem>& GetScannedNotPlayable() const { return m_scannedNotPlayable; }
+	int GetScannedTotalFound() const { return m_scannedTotalFound; }
+	int GetScannedTruncated() const { return m_scannedTruncated; }
+	bool GetScannedYtDlpAvailable() const { return m_scannedYtDlpAvailable; }
+	int GetActiveScannedIndex() const { return m_activeScannedIdx; }
+	void SetActiveScannedIndex(int idx) { m_activeScannedIdx = idx; m_bNearEndPromptShown = false; }
+	bool PlayScannedStreamAt(int playableIdx);
 	void StopActiveStreamSession();
 	bool IsStreamSessionActive() const { return m_bActiveStreamSession; }
 	const StreamMetadataInfo& GetActiveStreamMeta() const { return m_activeStreamMeta; }
@@ -949,7 +970,9 @@ public:
 	afx_msg void OnFileOpenQuick();
 	afx_msg void OnFileOpenMedia();
 	afx_msg void OnFileOpenStream();
+	afx_msg void OnStreamQueueNext();
 	afx_msg void OnUpdateFileOpen(CCmdUI* pCmdUI);
+	LRESULT OnOpenStreamQueueDlg(WPARAM wParam, LPARAM lParam);
 
 	LRESULT OnMPCVRSwitchFullscreen(WPARAM wParam, LPARAM lParam);
 	LRESULT OnDXVAStateChange(WPARAM wParam, LPARAM lParam);

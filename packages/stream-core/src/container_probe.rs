@@ -554,13 +554,10 @@ fn parse_ebml_range(data: &[u8], start: usize, end: usize, depth: usize, acc: &m
                         }
                     }
                 }
-                0xBA => {
-                    if acc.video_height.is_none() {
-                        if let Some(h) = read_ebml_uint(payload).and_then(|v| u32::try_from(v).ok())
-                        {
-                            if h > 0 {
-                                acc.video_height = Some(h);
-                            }
+                0xBA if acc.video_height.is_none() => {
+                    if let Some(h) = read_ebml_uint(payload).and_then(|v| u32::try_from(v).ok()) {
+                        if h > 0 {
+                            acc.video_height = Some(h);
                         }
                     }
                 }
@@ -819,57 +816,53 @@ fn parse_mp4_range(
                     }
                 }
             }
-            b"stsd" => {
-                if payload.len() >= 24 {
-                    let entry_count = read_u32_be(payload, 4).unwrap_or(0);
-                    if entry_count > 0 {
-                        if let Some((entry_fourcc, _, entry_sz)) = parse_mp4_box_header(payload, 8)
-                        {
-                            let friendly = friendly_mp4_codec(&entry_fourcc);
-                            let is_video = matches!(
-                                &entry_fourcc,
-                                b"avc1" | b"avc3" | b"hvc1" | b"hev1" | b"av01" | b"vp09" | b"mp4v"
-                            );
-                            let is_audio = matches!(
-                                &entry_fourcc,
-                                b"mp4a"
-                                    | b"ec-3"
-                                    | b"ac-3"
-                                    | b"mlpa"
-                                    | b"Opus"
-                                    | b"fLaC"
-                                    | b"dtsc"
-                                    | b"dtsh"
-                                    | b"dtsl"
-                                    | b"dtse"
-                            );
-                            let is_sub =
-                                matches!(&entry_fourcc, b"tx3g" | b"wvtt" | b"stpp" | b"c608");
-                            if is_video {
-                                if meta.video_codec.is_none() {
-                                    meta.video_codec = Some(friendly);
+            b"stsd" if payload.len() >= 24 => {
+                let entry_count = read_u32_be(payload, 4).unwrap_or(0);
+                if entry_count > 0 {
+                    if let Some((entry_fourcc, _, entry_sz)) = parse_mp4_box_header(payload, 8) {
+                        let friendly = friendly_mp4_codec(&entry_fourcc);
+                        let is_video = matches!(
+                            &entry_fourcc,
+                            b"avc1" | b"avc3" | b"hvc1" | b"hev1" | b"av01" | b"vp09" | b"mp4v"
+                        );
+                        let is_audio = matches!(
+                            &entry_fourcc,
+                            b"mp4a"
+                                | b"ec-3"
+                                | b"ac-3"
+                                | b"mlpa"
+                                | b"Opus"
+                                | b"fLaC"
+                                | b"dtsc"
+                                | b"dtsh"
+                                | b"dtsl"
+                                | b"dtse"
+                        );
+                        let is_sub = matches!(&entry_fourcc, b"tx3g" | b"wvtt" | b"stpp" | b"c608");
+                        if is_video {
+                            if meta.video_codec.is_none() {
+                                meta.video_codec = Some(friendly);
+                            }
+                            if entry_sz >= 42 && payload.len() >= 8 + 36 {
+                                let w = read_u16_be(payload, 8 + 32).map(u32::from);
+                                let h = read_u16_be(payload, 8 + 34).map(u32::from);
+                                if matches!((w, h), (Some(wv), Some(hv)) if wv > 0 && hv > 0) {
+                                    meta.video_width = w;
+                                    meta.video_height = h;
                                 }
-                                if entry_sz >= 42 && payload.len() >= 8 + 36 {
-                                    let w = read_u16_be(payload, 8 + 32).map(u32::from);
-                                    let h = read_u16_be(payload, 8 + 34).map(u32::from);
-                                    if matches!((w, h), (Some(wv), Some(hv)) if wv > 0 && hv > 0) {
-                                        meta.video_width = w;
-                                        meta.video_height = h;
-                                    }
-                                }
-                            } else if is_audio {
-                                if meta.audio_codec.is_none() {
-                                    meta.audio_codec = Some(friendly.clone());
-                                }
-                                if let Some(tr) = cur_trak.as_mut() {
-                                    tr.is_audio = true;
-                                    tr.codec = Some(friendly);
-                                }
-                            } else if is_sub {
-                                if let Some(tr) = cur_trak.as_mut() {
-                                    tr.is_subtitle = true;
-                                    tr.codec = Some(friendly);
-                                }
+                            }
+                        } else if is_audio {
+                            if meta.audio_codec.is_none() {
+                                meta.audio_codec = Some(friendly.clone());
+                            }
+                            if let Some(tr) = cur_trak.as_mut() {
+                                tr.is_audio = true;
+                                tr.codec = Some(friendly);
+                            }
+                        } else if is_sub {
+                            if let Some(tr) = cur_trak.as_mut() {
+                                tr.is_subtitle = true;
+                                tr.codec = Some(friendly);
                             }
                         }
                     }

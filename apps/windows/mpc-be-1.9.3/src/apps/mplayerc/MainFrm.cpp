@@ -159,6 +159,7 @@ IMPLEMENT_DYNAMIC(CMainFrame, CFrameWnd)
 BEGIN_MESSAGE_MAP(CMainFrame, CFrameWnd)
 	ON_MESSAGE(WM_MPCVR_SWITCH_FULLSCREEN, OnMPCVRSwitchFullscreen)
 	ON_MESSAGE(WM_DXVASTATE_CHANGE, OnDXVAStateChange)
+	ON_MESSAGE(WM_OPEN_STREAM_QUEUE_DLG, OnOpenStreamQueueDlg)
 
 	ON_MESSAGE(WM_HANDLE_CMDLINE, HandleCmdLine)
 
@@ -255,6 +256,7 @@ BEGIN_MESSAGE_MAP(CMainFrame, CFrameWnd)
 	ON_COMMAND(ID_FILE_OPENFILEURL, OnFileOpenMedia)
 	ON_UPDATE_COMMAND_UI(ID_FILE_OPENFILEURL, OnUpdateFileOpen)
 	ON_COMMAND(ID_FILE_OPENSTREAM, OnFileOpenStream)
+	ON_COMMAND(ID_STREAM_QUEUE_NEXT, OnStreamQueueNext)
 	ON_UPDATE_COMMAND_UI(ID_FILE_OPENSTREAM, OnUpdateFileOpen)
 	ON_WM_COPYDATA()
 	ON_COMMAND(ID_FILE_OPENDVD, OnFileOpenDVD)
@@ -2584,6 +2586,15 @@ void CMainFrame::OnTimer(UINT_PTR nIDEvent)
 							m_lSubtitleShift = 0;
 						}
 						m_wndStatusBar.SetStatusTimer((m_bStreamSeekPending && GetPlaybackMode() == PM_FILE) ? m_rtStreamPendingSeek : rtNow, rtDur, s.bShowMilliSecs || m_wndSubresyncBar.IsWindowVisible(), GetTimeFormat());
+						if (m_activeScannedIdx >= 0 && m_scannedPlayable.size() > 1 && rtDur > 10 * UNITS && !m_bNearEndPromptShown) {
+							if (rtDur - rtNow <= 30 * UNITS || rtNow >= (rtDur * 97) / 100) {
+								m_bNearEndPromptShown = true;
+								const int nextIdx = (m_activeScannedIdx + 1) % static_cast<int>(m_scannedPlayable.size());
+								CStringW hint;
+								hint.Format(L"Ending soon - press Ctrl+Shift+N for next: %s", m_scannedPlayable[nextIdx].title.GetString());
+								m_OSD.DisplayMessage(OSD_TOPLEFT, hint, 5000);
+							}
+						}
 						break;
 					case PM_DVD:
 						g_bExternalSubtitleTime = true;
@@ -2613,6 +2624,15 @@ void CMainFrame::OnTimer(UINT_PTR nIDEvent)
 							}
 						}
 						m_wndStatusBar.SetStatusTimer((m_bStreamSeekPending && GetPlaybackMode() == PM_FILE) ? m_rtStreamPendingSeek : rtNow, rtDur, s.bShowMilliSecs || m_wndSubresyncBar.IsWindowVisible(), GetTimeFormat());
+						if (m_activeScannedIdx >= 0 && m_scannedPlayable.size() > 1 && rtDur > 10 * UNITS && !m_bNearEndPromptShown) {
+							if (rtDur - rtNow <= 30 * UNITS || rtNow >= (rtDur * 97) / 100) {
+								m_bNearEndPromptShown = true;
+								const int nextIdx = (m_activeScannedIdx + 1) % static_cast<int>(m_scannedPlayable.size());
+								CStringW hint;
+								hint.Format(L"Ending soon - press Ctrl+Shift+N for next: %s", m_scannedPlayable[nextIdx].title.GetString());
+								m_OSD.DisplayMessage(OSD_TOPLEFT, hint, 5000);
+							}
+						}
 						break;
 					case PM_CAPTURE:
 						g_bExternalSubtitleTime = true;
@@ -3193,6 +3213,10 @@ bool CMainFrame::GraphEventComplete()
 			}
 			if (!s.fNextInDirAfterPlayback || !(NextMediaExist > 1)) {
 				m_bEndOfStream = true;
+				if (m_activeScannedIdx >= 0 && m_scannedPlayable.size() > 1 && !m_bOpenStreamQueueQueued) {
+					m_bOpenStreamQueueQueued = true;
+					PostMessageW(WM_OPEN_STREAM_QUEUE_DLG, 1, 0);
+				}
 				if (s.fRewind) {
 					SendMessageW(WM_COMMAND, ID_PLAY_STOP);
 				} else {
@@ -5550,39 +5574,7 @@ void CMainFrame::OnFileOpenMedia()
 	if (m_eMediaLoadState == MLS_LOADING || !CanShowDialog()) {
 		return;
 	}
-
-	static COpenDlg dlg;
-	if (IsWindow(dlg.GetSafeHwnd()) && dlg.IsWindowVisible()) {
-		dlg.SetForegroundWindow();
-		return;
-	}
-	if (dlg.DoModal() != IDOK || dlg.m_fns.empty()) {
-		return;
-	}
-
-	if (!dlg.m_bAppendPlaylist) {
-		SendMessageW(WM_COMMAND, ID_FILE_CLOSEMEDIA);
-	}
-
-	ShowWindow(SW_SHOW);
-	SetForegroundWindow();
-
-	auto& fn = dlg.m_fns.front();
-	if (OpenYoutubePlaylist(fn, dlg.m_bAppendPlaylist)) {
-		return;
-	}
-
-	if (AddSimilarFiles(dlg.m_fns)) {
-		dlg.m_bMultipleFiles = true;
-	}
-
-	if (dlg.m_bAppendPlaylist) {
-		m_wndPlaylistBar.Append(dlg.m_fns, dlg.m_bMultipleFiles);
-		return;
-	}
-
-	m_wndPlaylistBar.Open(dlg.m_fns, dlg.m_bMultipleFiles);
-	OpenCurPlaylistItem();
+	OpenStreamDialog(0);
 }
 
 void CMainFrame::OnFileOpenStream()
@@ -5590,9 +5582,120 @@ void CMainFrame::OnFileOpenStream()
 	if (m_eMediaLoadState == MLS_LOADING || !CanShowDialog()) {
 		return;
 	}
+	OpenStreamDialog(0);
+}
 
-	CStreamDlg dlg(this, this);
+void CMainFrame::OpenStreamDialog(int initialMode)
+{
+	if (m_eMediaLoadState == MLS_LOADING || !CanShowDialog()) {
+		return;
+	}
+	CStreamDlg dlg(this, this, static_cast<CStreamDlg::PanelMode>(initialMode));
 	dlg.DoModal();
+}
+
+LRESULT CMainFrame::OnOpenStreamQueueDlg(WPARAM wParam, LPARAM)
+{
+	m_bOpenStreamQueueQueued = false;
+	if (!CanShowDialog()) {
+		return 0;
+	}
+	OpenStreamDialog(static_cast<int>(wParam));
+	return 0;
+}
+
+void CMainFrame::OpenLocalMediaFile(const CStringW& filePath)
+{
+	if (filePath.IsEmpty()) {
+		return;
+	}
+	std::list<CString> fns;
+	fns.emplace_back(filePath);
+	SendMessageW(WM_COMMAND, ID_FILE_CLOSEMEDIA);
+	ShowWindow(SW_SHOW);
+	SetForegroundWindow();
+	m_wndPlaylistBar.Open(fns, false);
+	OpenCurPlaylistItem();
+}
+
+void CMainFrame::SetScannedStreamResults(const ScanLinksReport& report, int activePlayableIdx)
+{
+	CStringW prevActiveUrl;
+	if (m_activeScannedIdx >= 0 && m_activeScannedIdx < static_cast<int>(m_scannedPlayable.size())) {
+		prevActiveUrl = m_scannedPlayable[m_activeScannedIdx].url;
+	}
+	m_scannedPlayable = report.playable;
+	m_scannedNotPlayable = report.notPlayable;
+	m_scannedTotalFound = report.totalFound;
+	m_scannedTruncated = report.truncatedCount;
+	m_scannedYtDlpAvailable = report.ytDlpAvailable;
+
+	if (activePlayableIdx >= 0 && activePlayableIdx < static_cast<int>(m_scannedPlayable.size())) {
+		m_activeScannedIdx = activePlayableIdx;
+	} else if (!prevActiveUrl.IsEmpty()) {
+		m_activeScannedIdx = -1;
+		for (int i = 0; i < static_cast<int>(m_scannedPlayable.size()); ++i) {
+			if (m_scannedPlayable[i].url == prevActiveUrl) {
+				m_activeScannedIdx = i;
+				break;
+			}
+		}
+	} else if (m_activeScannedIdx >= static_cast<int>(m_scannedPlayable.size())) {
+		m_activeScannedIdx = -1;
+	}
+}
+
+bool CMainFrame::PlayScannedStreamAt(int playableIdx)
+{
+	if (playableIdx < 0 || playableIdx >= static_cast<int>(m_scannedPlayable.size())) {
+		return false;
+	}
+	const ScannedStreamItem item = m_scannedPlayable[playableIdx];
+	CAppSettings& s = AfxGetAppSettings();
+	auto client = std::make_unique<CStreamClient>();
+	CStringW bridgeUrl;
+	StreamMetadataInfo meta;
+	CStringW err;
+	const CStringW targetUrl = !item.resolvedUrl.IsEmpty() ? item.resolvedUrl : item.url;
+	const bool ok = client->StartSession(
+		targetUrl,
+		L"",
+		L"",
+		bridgeUrl,
+		meta,
+		err,
+		nullptr,
+		0,
+		s.bYdlEnable,
+		s.strYdlExePath);
+	if (!ok) {
+		CStringW msg;
+		msg.Format(L"Failed to play '%s': %s", item.title.GetString(), err.GetString());
+		m_OSD.DisplayMessage(OSD_TOPLEFT, msg, 4000);
+		return false;
+	}
+	m_activeScannedIdx = playableIdx;
+	m_bNearEndPromptShown = false;
+	CStringW title = !item.title.IsEmpty() ? item.title : CStreamClient::ExtractDisplayFilename(item.url, &meta);
+	LaunchNetworkStream(std::move(client), bridgeUrl, meta, title);
+	return true;
+}
+
+void CMainFrame::OnStreamQueueNext()
+{
+	if (m_scannedPlayable.empty()) {
+		m_OSD.DisplayMessage(OSD_TOPLEFT, L"No scanned stream videos queued (press Ctrl+O to scan links)", 2500);
+		return;
+	}
+	if (m_scannedPlayable.size() == 1 && m_activeScannedIdx == 0) {
+		m_OSD.DisplayMessage(OSD_TOPLEFT, L"Only 1 playable scanned video in queue", 2000);
+		return;
+	}
+	const int nextIdx = (m_activeScannedIdx + 1) % static_cast<int>(m_scannedPlayable.size());
+	CStringW notice;
+	notice.Format(L"Switching to next video: %s", m_scannedPlayable[nextIdx].title.GetString());
+	m_OSD.DisplayMessage(OSD_TOPLEFT, notice, 2500);
+	PlayScannedStreamAt(nextIdx);
 }
 
 void CMainFrame::LaunchNetworkStream(
@@ -5686,7 +5789,13 @@ void CMainFrame::QueueCoalescedStreamSeek(REFERENCE_TIME rtSeekTo)
 	m_wndStatusBar.Invalidate(FALSE);
 	m_wndStatusBar.UpdateWindow();
 	KillTimer(TIMER_STREAM_SEEK_COALESCE);
-	SetTimer(TIMER_STREAM_SEEK_COALESCE, 75, nullptr);
+	const int coalesceMs = std::clamp(s.nStreamSeekCoalesceMs, 0, 500);
+	if (coalesceMs <= 0) {
+		m_bStreamSeekPending = false;
+		SeekTo(rtSeekTo);
+		return;
+	}
+	SetTimer(TIMER_STREAM_SEEK_COALESCE, static_cast<UINT>(coalesceMs), nullptr);
 }
 
 bool CMainFrame::QueryActiveStreamMetrics(StreamMetricsInfo& outMetrics)
@@ -17406,7 +17515,20 @@ void CMainFrame::SeekTo(REFERENCE_TIME rtPos, bool bShowOSD/* = true*/)
 			return;
 		}
 
+		const bool logStreamSeek = IsStreamSessionActive();
+		LARGE_INTEGER qpcFreq = {}, qpcStart = {}, qpcEnd = {};
+		if (logStreamSeek) {
+			::QueryPerformanceFrequency(&qpcFreq);
+			::QueryPerformanceCounter(&qpcStart);
+		}
 		m_pMS->SetPositions(&rtPos, AM_SEEKING_AbsolutePositioning, nullptr, AM_SEEKING_NoPositioning);
+		if (logStreamSeek && qpcFreq.QuadPart > 0) {
+			::QueryPerformanceCounter(&qpcEnd);
+			const double elapsedMs = (static_cast<double>(qpcEnd.QuadPart - qpcStart.QuadPart) * 1000.0) / static_cast<double>(qpcFreq.QuadPart);
+			CStringW msg;
+			msg.Format(L"seek target_ms=%lld duration_ms=%.2f fast_seek=%d", rtPos / 10000LL, elapsedMs, AfxGetAppSettings().fFastSeek ? 1 : 0);
+			StreamLogger::LogAction(L"seek", msg);
+		}
 
 		if (m_bUseReclock) {
 			// Crazy ReClock require delay between seek operation or causes crash in EVR :)

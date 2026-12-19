@@ -60,9 +60,17 @@ fn open_rotated_log(path: &Path) -> Option<File> {
     if let Some(parent) = path.parent() {
         let _ = fs::create_dir_all(parent);
     }
-    if let Ok(meta) = fs::metadata(path) {
+    if let Ok(meta) = fs::symlink_metadata(path) {
+        if meta.file_type().is_symlink() || !meta.is_file() {
+            return None;
+        }
         if meta.len() >= MAX_LOG_BYTES {
             let backup = path.with_extension("prev.log");
+            if let Ok(bmeta) = fs::symlink_metadata(&backup) {
+                if bmeta.file_type().is_symlink() {
+                    return None;
+                }
+            }
             let _ = fs::remove_file(&backup);
             let _ = fs::rename(path, backup);
         }
@@ -85,7 +93,7 @@ pub fn log_action(component: &str, message: &str) {
     let Some(mut file) = open_rotated_log(path) else {
         return;
     };
-    let clean_msg = message.replace('\r', " ").replace('\n', " ");
+    let clean_msg = message.replace(['\r', '\n'], " ");
     let ts = format_timestamp_utc();
     let pid = std::process::id();
     let _ = writeln!(

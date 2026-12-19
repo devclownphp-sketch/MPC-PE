@@ -46,6 +46,13 @@ class UpdateChecker
 
 	static inline Version m_UpdateVersion = {};
 	static inline CString m_UpdateURL;
+	static inline CStringW m_UpdateVersionStr;
+	static inline CStringW m_UpdateAssetUrl;
+	static inline CStringW m_UpdateExpectedSha256;
+	static inline ULONGLONG m_UpdateExpectedSize = 0;
+	static inline bool m_UpdateSignedVerified = false;
+	static inline CStringW m_UpdateNotes;
+	static inline CStringW m_LastErrorMsg;
 
 public:
 	UpdateChecker() = default;

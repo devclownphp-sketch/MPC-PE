@@ -35,6 +35,10 @@ impl ByteRange {
             .ok_or(StreamError::IntegerOverflow)
     }
 
+    pub fn is_empty(self) -> bool {
+        self.end < self.start
+    }
+
     pub fn to_http_header(self) -> String {
         format!("bytes={}-{}", self.start, self.end)
     }

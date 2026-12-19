@@ -1,4 +1,4 @@
-﻿/*
+/*
  * (C) 2026 see Authors.txt
  *
  * This file is part of MPC-BE.
@@ -325,8 +325,9 @@ namespace DarkTheme
 					pDC->FillSolidRect(rc, FaceColor()); // dialog bg behind the rounded corners
 
 					const COLORREF face = ButtonFaceColor(disabled, pressed, hot);
+					const bool isPink = (AfxGetAppSettings().nPeThemeMode == 1);
 					const COLORREF border = disabled ? Shade(FaceColor(), 38)
-										  : isDef    ? RGB(76, 194, 255)
+										  : isDef    ? (isPink ? RGB(255, 92, 168) : RGB(76, 194, 255))
 													 : Shade(FaceColor(), 62);
 
 					CBrush brFace(face);
@@ -848,10 +849,11 @@ namespace DarkTheme
 					const bool pressed  = ::GetPropW(hWnd, L"MPC_TB_PRESSED") != nullptr;
 					const bool hover    = ::GetPropW(hWnd, L"MPC_TB_HOVER")   != nullptr;
 					COLORREF thumbClr;
-					if (disabled)     { thumbClr = RGB(90, 95, 100); } // fixed, like the celeste below: a tinted thumb vanished at a black theme
-					else if (pressed) { thumbClr = RGB(150, 224, 255); } // brightest while dragging
-					else if (hover)   { thumbClr = RGB(115, 210, 255); } // lighter on hover
-					else              { thumbClr = RGB(76, 194, 255); }  // celeste
+					const bool isPink = (AfxGetAppSettings().nPeThemeMode == 1);
+					if (disabled)     { thumbClr = RGB(90, 95, 100); }
+					else if (pressed) { thumbClr = isPink ? RGB(255, 168, 210) : RGB(150, 224, 255); }
+					else if (hover)   { thumbClr = isPink ? RGB(255, 130, 189) : RGB(115, 210, 255); }
+					else              { thumbClr = isPink ? RGB(255, 92, 168)  : RGB(76, 194, 255); }
 					pDC->FillSolidRect(th, thumbClr);
 
 					// Keyboard-focus marker: sliders had none, so tabbing onto one (Interface brightness/R/G/B)

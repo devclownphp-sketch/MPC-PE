@@ -1,5 +1,17 @@
 [workspace]
 members = [
+    "packages/pe-types",
+    "packages/pe-settings",
+    "packages/pe-audiotools",
+    "packages/pe-subtitles",
+    "packages/pe-hls",
+    "packages/pe-network",
+    "packages/pe-installer",
+    "packages/pe-demux-mkv",
+    "packages/pe-demux-mp4",
+    "packages/pe-demux-mpeg",
+    "packages/pe-demux-avi",
+    "packages/pe-ffi",
     "packages/stream-core",
 ]
 resolver = "2"

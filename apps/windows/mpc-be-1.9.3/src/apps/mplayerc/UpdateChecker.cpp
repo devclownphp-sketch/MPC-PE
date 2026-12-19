@@ -19,17 +19,280 @@
  */
 
 #include "stdafx.h"
-#include <afxinet.h>
-#include "DSUtil/SysVersion.h"
+#include "DSUtil/FileHandle.h"
 #include "DSUtil/text.h"
-#include "DSUtil/HTTPAsync.h"
 #include "rapidjsonHelper.h"
+#include "ExtLib/rapidjson/include/rapidjson/stringbuffer.h"
+#include "ExtLib/rapidjson/include/rapidjson/writer.h"
+#include "StreamClient.h"
+#include "StreamLogger.h"
 #include "UpdateChecker.h"
 #include "controls/DarkTheme.h"
+#include "resource.h"
 
 #include "Version.h"
 
-// UpdateChecker
+namespace
+{
+	constexpr LPCWSTR kStreamCoreCurrentVersion = L"1.9.3.2.1";
+	constexpr LPCSTR kStreamCoreCurrentVersionA = "1.9.3.2.1";
+
+	void CloseUpdaterHandles(HANDLE& hProcess, HANDLE& hStdinWrite, HANDLE& hStdoutRead, bool terminate)
+	{
+		if (hStdinWrite) {
+			::CloseHandle(hStdinWrite);
+			hStdinWrite = nullptr;
+		}
+		if (hStdoutRead) {
+			::CloseHandle(hStdoutRead);
+			hStdoutRead = nullptr;
+		}
+		if (hProcess) {
+			if (terminate) {
+				::TerminateProcess(hProcess, 1);
+			} else {
+				::WaitForSingleObject(hProcess, 1500);
+			}
+			::CloseHandle(hProcess);
+			hProcess = nullptr;
+		}
+	}
+
+	bool RunStreamCoreUpdaterJson(const CStringA& payload, DWORD timeoutMs, CStringA& outLine, CStringW& outError)
+	{
+		outLine.Empty();
+		const CStringW exePath = CStreamClient::FindStreamCoreExe();
+		if (!::PathFileExistsW(exePath)) {
+			outError.Format(L"stream-core.exe not found at %s", exePath.GetString());
+			return false;
+		}
+
+		SECURITY_ATTRIBUTES sa = {};
+		sa.nLength = sizeof(sa);
+		sa.bInheritHandle = TRUE;
+
+		HANDLE hStdinRead = nullptr;
+		HANDLE hStdinWrite = nullptr;
+		HANDLE hStdoutRead = nullptr;
+		HANDLE hStdoutWrite = nullptr;
+
+		if (!::CreatePipe(&hStdinRead, &hStdinWrite, &sa, 0)) {
+			outError = L"Failed to create stdin pipe for updater.";
+			return false;
+		}
+		::SetHandleInformation(hStdinWrite, HANDLE_FLAG_INHERIT, 0);
+
+		if (!::CreatePipe(&hStdoutRead, &hStdoutWrite, &sa, 0)) {
+			::CloseHandle(hStdinRead);
+			::CloseHandle(hStdinWrite);
+			outError = L"Failed to create stdout pipe for updater.";
+			return false;
+		}
+		::SetHandleInformation(hStdoutRead, HANDLE_FLAG_INHERIT, 0);
+
+		STARTUPINFOW si = {};
+		si.cb = sizeof(si);
+		si.dwFlags = STARTF_USESTDHANDLES | STARTF_USESHOWWINDOW;
+		si.wShowWindow = SW_HIDE;
+		si.hStdInput = hStdinRead;
+		si.hStdOutput = hStdoutWrite;
+		si.hStdError = hStdoutWrite;
+
+		PROCESS_INFORMATION pi = {};
+		CStringW cmdLine;
+		cmdLine.Format(L"\"%s\"", exePath.GetString());
+
+		const BOOL created = ::CreateProcessW(
+			exePath,
+			cmdLine.GetBuffer(),
+			nullptr,
+			nullptr,
+			TRUE,
+			CREATE_NO_WINDOW,
+			nullptr,
+			GetProgramDir(),
+			&si,
+			&pi);
+		cmdLine.ReleaseBuffer();
+
+		::CloseHandle(hStdinRead);
+		::CloseHandle(hStdoutWrite);
+
+		if (!created) {
+			::CloseHandle(hStdinWrite);
+			::CloseHandle(hStdoutRead);
+			outError.Format(L"Failed to start stream-core.exe (error %lu).", ::GetLastError());
+			return false;
+		}
+		::CloseHandle(pi.hThread);
+
+		DWORD written = 0;
+		if (!::WriteFile(hStdinWrite, payload.GetString(), static_cast<DWORD>(payload.GetLength()), &written, nullptr)) {
+			CloseUpdaterHandles(pi.hProcess, hStdinWrite, hStdoutRead, true);
+			outError = L"Failed to write update request to stream-core.";
+			return false;
+		}
+		::CloseHandle(hStdinWrite);
+		hStdinWrite = nullptr;
+
+		const ULONGLONG deadline = ::GetTickCount64() + timeoutMs;
+		bool gotLine = false;
+		while (::GetTickCount64() < deadline) {
+			DWORD avail = 0;
+			if (!::PeekNamedPipe(hStdoutRead, nullptr, 0, nullptr, &avail, nullptr)) {
+				break;
+			}
+			if (avail > 0) {
+				char buf[8192];
+				const DWORD toRead = std::min<DWORD>(avail, sizeof(buf));
+				DWORD bytesRead = 0;
+				if (!::ReadFile(hStdoutRead, buf, toRead, &bytesRead, nullptr) || bytesRead == 0) {
+					break;
+				}
+				outLine.Append(buf, static_cast<int>(bytesRead));
+				const int nl = outLine.Find('\n');
+				if (nl >= 0) {
+					outLine = outLine.Left(nl);
+					outLine.Trim();
+					gotLine = true;
+					break;
+				}
+				if (outLine.GetLength() > 1024 * 1024) {
+					break;
+				}
+			} else {
+				DWORD exitCode = STILL_ACTIVE;
+				if (::GetExitCodeProcess(pi.hProcess, &exitCode) && exitCode != STILL_ACTIVE) {
+					break;
+				}
+				::Sleep(25);
+			}
+		}
+
+		CloseUpdaterHandles(pi.hProcess, hStdinWrite, hStdoutRead, !gotLine);
+		if (!gotLine) {
+			outError = L"Update check timed out or returned no response.";
+			return false;
+		}
+		return true;
+	}
+
+	CStringW GetInstallDirNoSlash()
+	{
+		CStringW dir = GetProgramDir();
+		dir.TrimRight(L"\\/");
+		return dir;
+	}
+
+	bool DownloadAndLaunchInstaller(
+		const CStringW& assetUrl,
+		ULONGLONG expectedSize,
+		const CStringW& expectedSha256,
+		CStringW& outError)
+	{
+		wchar_t tempDir[MAX_PATH] = {};
+		const DWORD n = ::GetTempPathW(MAX_PATH, tempDir);
+		if (n == 0 || n >= MAX_PATH) {
+			outError = L"Could not locate Windows temp folder.";
+			return false;
+		}
+		CStringW destPath(tempDir);
+		if (destPath.Right(1) != L"\\") {
+			destPath.AppendChar(L'\\');
+		}
+		destPath.Append(L"MPC-PE-Update.exe");
+
+		rapidjson::StringBuffer sb;
+		rapidjson::Writer<rapidjson::StringBuffer> w(sb);
+		w.StartObject();
+		w.Key("mode");
+		w.String("download_update");
+		w.Key("asset_url");
+		const CStringA urlUtf8 = WStrToUTF8(assetUrl);
+		w.String(urlUtf8.GetString(), urlUtf8.GetLength());
+		w.Key("dest_path");
+		const CStringA destUtf8 = WStrToUTF8(destPath);
+		w.String(destUtf8.GetString(), destUtf8.GetLength());
+		if (expectedSize > 0) {
+			w.Key("expected_size");
+			w.Uint64(expectedSize);
+		}
+		if (!expectedSha256.IsEmpty()) {
+			w.Key("expected_sha256");
+			const CStringA shaUtf8 = WStrToUTF8(expectedSha256);
+			w.String(shaUtf8.GetString(), shaUtf8.GetLength());
+		}
+		w.EndObject();
+
+		CStringA payload(sb.GetString(), static_cast<int>(sb.GetSize()));
+		payload.Append("\n");
+
+		CStringA respLine;
+		if (!RunStreamCoreUpdaterJson(payload, 300000, respLine, outError)) {
+			return false;
+		}
+
+		rapidjson::Document doc;
+		doc.Parse(respLine.GetString());
+		if (doc.HasParseError() || !doc.IsObject()) {
+			outError = L"Invalid response returned while downloading update.";
+			return false;
+		}
+		bool ok = false;
+		getJsonValue(doc, "ok", ok);
+		if (!ok) {
+			CStringW errStr;
+			getJsonValue(doc, "error", errStr);
+			outError = errStr.IsEmpty() ? L"Update download failed verification." : errStr;
+			return false;
+		}
+
+		const auto* dlObj = GetJsonObject(doc, "update_download");
+		CStringW savedPath = destPath;
+		if (dlObj) {
+			CStringW parsedSaved;
+			if (getJsonValue(*dlObj, "saved_path", parsedSaved) && !parsedSaved.IsEmpty()) {
+				savedPath = parsedSaved;
+			}
+		}
+		if (!::PathFileExistsW(savedPath)) {
+			outError = L"Downloaded installer file is missing.";
+			return false;
+		}
+
+		const CStringW installDir = GetInstallDirNoSlash();
+		CStringW cmdLine;
+		cmdLine.Format(
+			L"\"%s\" --silent --wait-pid %lu --dir \"%s\" --relaunch",
+			savedPath.GetString(),
+			::GetCurrentProcessId(),
+			installDir.GetString());
+
+		STARTUPINFOW si = {};
+		si.cb = sizeof(si);
+		PROCESS_INFORMATION pi = {};
+		const BOOL spawned = ::CreateProcessW(
+			savedPath,
+			cmdLine.GetBuffer(),
+			nullptr,
+			nullptr,
+			FALSE,
+			0,
+			nullptr,
+			tempDir,
+			&si,
+			&pi);
+		cmdLine.ReleaseBuffer();
+
+		if (!spawned) {
+			outError.Format(L"Failed to launch installer (error %lu).", ::GetLastError());
+			return false;
+		}
+		::CloseHandle(pi.hThread);
+		::CloseHandle(pi.hProcess);
+		return true;
+	}
+}
 
 bool UpdateChecker::IsTimeToAutoUpdate(int delay, time_t lastcheck)
 {
@@ -49,48 +312,90 @@ void UpdateChecker::CheckForUpdate(bool autocheck)
 Update_Status UpdateChecker::CheckNewVersion()
 {
 	m_UpdateURL.Empty();
+	m_UpdateVersionStr.Empty();
+	m_UpdateAssetUrl.Empty();
+	m_UpdateExpectedSha256.Empty();
+	m_UpdateExpectedSize = 0;
+	m_UpdateSignedVerified = false;
+	m_UpdateNotes.Empty();
+	m_LastErrorMsg.Empty();
 	m_UpdateVersion = {};
 
-	Update_Status updatestatus = UPDATER_ERROR_CONNECT;
-	CHTTPAsync HTTPAsync;
-	if (SUCCEEDED(HTTPAsync.Connect(L"https://api.github.com/repos/Aleksoid1978/MPC-BE/releases/latest", http::connectTimeout))) {
-		constexpr auto sizeRead = 16 * KILOBYTE;
-		CStringA data;
-		DWORD dwSizeRead = 0;
-		int dataSize = 0;
-		while (S_OK == HTTPAsync.Read(reinterpret_cast<PBYTE>(data.GetBuffer(dataSize + sizeRead) + dataSize), sizeRead, dwSizeRead, http::readTimeout)) {
-			data.ReleaseBuffer(dataSize + dwSizeRead);
-			dataSize = data.GetLength();
-			dwSizeRead = 0;
-		}
-		data.ReleaseBuffer(dataSize);
+	rapidjson::StringBuffer sb;
+	rapidjson::Writer<rapidjson::StringBuffer> w(sb);
+	w.StartObject();
+	w.Key("mode");
+	w.String("check_update");
+	w.Key("current_version");
+	w.String(kStreamCoreCurrentVersionA);
+	w.EndObject();
 
-		if (!data.IsEmpty()) {
-			updatestatus = UPDATER_ERROR_DATA;
-			rapidjson::Document json;
-			if (!json.Parse(data.GetString()).HasParseError()) {
-				CString tag_name;
-				if (getJsonValue(json, "tag_name", tag_name)) {
-					int n = swscanf_s(tag_name, L"%u.%u.%u.%u",
-									  &m_UpdateVersion.major, &m_UpdateVersion.minor, &m_UpdateVersion.patch, &m_UpdateVersion.revision);
-					if (n == 3 || n == 4) {
-						if (getJsonValue(json, "html_url", m_UpdateURL)) {
-							if (MPC_VERSION_MAJOR < m_UpdateVersion.major
-									|| MPC_VERSION_MAJOR == m_UpdateVersion.major && MPC_VERSION_MINOR < m_UpdateVersion.minor
-									|| MPC_VERSION_MAJOR == m_UpdateVersion.major && MPC_VERSION_MINOR == m_UpdateVersion.minor && MPC_VERSION_PATCH < m_UpdateVersion.patch
-									|| MPC_VERSION_MAJOR == m_UpdateVersion.major && MPC_VERSION_MINOR == m_UpdateVersion.minor && MPC_VERSION_PATCH == m_UpdateVersion.patch && MPC_VERSION_REV < m_UpdateVersion.revision) {
-								updatestatus = UPDATER_NEW_VERSION_IS_AVAILABLE;
-							} else {
-								updatestatus = UPDATER_NO_NEW_VERSION;
-							}
-						}
-					}
-				}
-			}
-		}
+	CStringA payload(sb.GetString(), static_cast<int>(sb.GetSize()));
+	payload.Append("\n");
+
+	CStringA respLine;
+	CStringW err;
+	if (!RunStreamCoreUpdaterJson(payload, 60000, respLine, err)) {
+		m_LastErrorMsg = err;
+		StreamLogger::LogAction(L"updater", err);
+		return UPDATER_ERROR_CONNECT;
 	}
 
-	return updatestatus;
+	rapidjson::Document json;
+	if (json.Parse(respLine.GetString()).HasParseError() || !json.IsObject()) {
+		m_LastErrorMsg = L"Invalid update response from stream-core.";
+		StreamLogger::LogAction(L"updater", m_LastErrorMsg);
+		return UPDATER_ERROR_DATA;
+	}
+
+	bool ok = false;
+	getJsonValue(json, "ok", ok);
+	if (!ok) {
+		CStringW errStr;
+		getJsonValue(json, "error", errStr);
+		m_LastErrorMsg = errStr.IsEmpty() ? L"Unable to check for updates." : errStr;
+		StreamLogger::LogAction(L"updater", m_LastErrorMsg);
+		const CStringW lower = CStringW(m_LastErrorMsg).MakeLower();
+		if (lower.Find(L"no internet") >= 0 || lower.Find(L"unreachable") >= 0 || lower.Find(L"timed out") >= 0) {
+			return UPDATER_ERROR_CONNECT;
+		}
+		return UPDATER_ERROR_DATA;
+	}
+
+	const auto* checkObj = GetJsonObject(json, "update_check");
+	if (!checkObj) {
+		m_LastErrorMsg = L"Missing update check details in response.";
+		return UPDATER_ERROR_DATA;
+	}
+
+	bool available = false;
+	getJsonValue(*checkObj, "update_available", available);
+	getJsonValue(*checkObj, "signed_verified", m_UpdateSignedVerified);
+	getJsonValue(*checkObj, "latest_version", m_UpdateVersionStr);
+	getJsonValue(*checkObj, "asset_url", m_UpdateAssetUrl);
+	getJsonValue(*checkObj, "expected_sha256", m_UpdateExpectedSha256);
+	getJsonValue(*checkObj, "notes", m_UpdateNotes);
+	if (const auto it = checkObj->FindMember("expected_size"); it != checkObj->MemberEnd() && it->value.IsUint64()) {
+		m_UpdateExpectedSize = it->value.GetUint64();
+	}
+
+	if (!available) {
+		return UPDATER_NO_NEW_VERSION;
+	}
+	if (m_UpdateAssetUrl.IsEmpty()) {
+		m_LastErrorMsg = L"Release does not provide MPC-PE-Portable-Setup.exe.";
+		return UPDATER_ERROR_DATA;
+	}
+
+	m_UpdateURL = m_UpdateAssetUrl;
+	swscanf_s(
+		m_UpdateVersionStr,
+		L"%u.%u.%u.%u",
+		&m_UpdateVersion.major,
+		&m_UpdateVersion.minor,
+		&m_UpdateVersion.patch,
+		&m_UpdateVersion.revision);
+	return UPDATER_NEW_VERSION_IS_AVAILABLE;
 }
 
 UINT UpdateChecker::RunCheckForUpdateThread(LPVOID pParam)
@@ -104,24 +409,50 @@ UINT UpdateChecker::RunCheckForUpdateThread(LPVOID pParam)
 
 		switch (updateStatus) {
 		case UPDATER_ERROR_CONNECT:
-			text.LoadString(IDS_UPDATE_ERROR_CONNECT);
+			if (!m_LastErrorMsg.IsEmpty()) {
+				text = m_LastErrorMsg;
+			} else {
+				text.LoadString(IDS_UPDATE_ERROR_CONNECT);
+			}
 			nType = MB_OK | MB_ICONHAND;
 			break;
 		case UPDATER_ERROR_DATA:
-			text.LoadString(IDS_UPDATE_ERROR_DATA);
+			if (!m_LastErrorMsg.IsEmpty()) {
+				text = m_LastErrorMsg;
+			} else {
+				text.LoadString(IDS_UPDATE_ERROR_DATA);
+			}
 			nType = MB_OK | MB_ICONHAND;
 			break;
 		case UPDATER_NO_NEW_VERSION:
-			text.Format(IDS_USING_NEWER_VERSION, MPC_VERSION_WSTR);
+			text.Format(L"You are running the latest stable version of MPC-PE (Pink Edition) (%s).", kStreamCoreCurrentVersion);
 			nType = MB_OK | MB_ICONINFORMATION;
 			break;
 		case UPDATER_NEW_VERSION_IS_AVAILABLE: {
-			CStringW versionStr;
-			versionStr.Format(L"%u.%u.%u", m_UpdateVersion.major, m_UpdateVersion.minor, m_UpdateVersion.patch);
-			if (m_UpdateVersion.revision) {
-				versionStr.AppendFormat(L".%u", m_UpdateVersion.revision);
+			const LPCWSTR sigStatus = m_UpdateSignedVerified
+				? L"Ed25519 signature verified"
+				: L"Unpinned build (HTTPS GitHub + SHA-256 checked)";
+			CStringW notesSnippet = m_UpdateNotes;
+			notesSnippet.Trim();
+			if (notesSnippet.GetLength() > 600) {
+				notesSnippet = notesSnippet.Left(600) + L"...";
 			}
-			text.Format(IDS_NEW_UPDATE_AVAILABLE, versionStr);
+			const CStringW installDir = GetInstallDirNoSlash();
+			text.Format(
+				L"A new stable release of MPC-PE (Pink Edition) is available.\n\n"
+				L"Current version: %s\n"
+				L"New version: %s\n"
+				L"Verification: %s\n"
+				L"Install folder: %s\n\n"
+				L"%s%s"
+				L"Download and install in-place now?\n"
+				L"The player will close and restart automatically after updating.",
+				kStreamCoreCurrentVersion,
+				m_UpdateVersionStr.GetString(),
+				sigStatus,
+				installDir.GetString(),
+				notesSnippet.IsEmpty() ? L"" : notesSnippet.GetString(),
+				notesSnippet.IsEmpty() ? L"" : L"\n\n");
 			nType = MB_YESNO | MB_ICONQUESTION;
 			break;
 		}
@@ -129,13 +460,21 @@ UINT UpdateChecker::RunCheckForUpdateThread(LPVOID pParam)
 			ASSERT(0);
 		}
 
-		DarkTheme::CDarkMessageBoxHook mbHook; // dark-theme the result message box when the theme is on
+		DarkTheme::CDarkMessageBoxHook mbHook;
 		if (updateStatus == UPDATER_NEW_VERSION_IS_AVAILABLE) {
 			if (IDYES == AfxMessageBox(text, nType)) {
-				ShellExecuteW(nullptr, L"open", m_UpdateURL, nullptr, nullptr, SW_SHOWDEFAULT);
+				CStringW dlErr;
+				if (DownloadAndLaunchInstaller(m_UpdateAssetUrl, m_UpdateExpectedSize, m_UpdateExpectedSha256, dlErr)) {
+					StreamLogger::LogAction(L"updater", L"verified update downloaded; launching installer and exiting for auto-restart");
+					if (CWnd* pMain = AfxGetMainWnd(); pMain && ::IsWindow(pMain->m_hWnd)) {
+						::PostMessageW(pMain->m_hWnd, WM_COMMAND, ID_FILE_EXIT, 0);
+					}
+				} else {
+					StreamLogger::LogAction(L"updater", dlErr);
+					AfxMessageBox(dlErr, MB_OK | MB_ICONHAND);
+				}
 			}
-		}
-		else {
+		} else {
 			AfxMessageBox(text, nType);
 		}
 	}

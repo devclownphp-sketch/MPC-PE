@@ -2,8 +2,8 @@ $ErrorActionPreference = "Stop"
 $completeRoot = (Resolve-Path "$PSScriptRoot\..\..").Path
 $distWin = Join-Path $completeRoot "dist\windows-x64"
 $installDir = Join-Path $completeRoot "install"
-$portableDist = Join-Path $completeRoot "dist\MPC-BE-Stream-Portable-Setup.exe"
-$portableInstall = Join-Path $installDir "MPC-BE-Stream-Portable-Setup.exe"
+$portableDist = Join-Path $completeRoot "dist\MPC-PE-Portable-Setup.exe"
+$portableInstall = Join-Path $installDir "MPC-PE-Portable-Setup.exe"
 $buildTmp = Join-Path $PSScriptRoot "_build"
 
 if (-not (Test-Path "$distWin\mpc-be64.exe")) {
@@ -18,6 +18,8 @@ if (-not (Test-Path $buildTmp)) { New-Item -ItemType Directory -Path $buildTmp -
 
 Remove-Item (Join-Path $installDir "MPC-BE-Stream-Setup.exe") -Force -ErrorAction SilentlyContinue
 Remove-Item (Join-Path $completeRoot "dist\MPC-BE-Stream-Setup.exe") -Force -ErrorAction SilentlyContinue
+Remove-Item (Join-Path $installDir "MPC-BE-Stream-Portable-Setup.exe") -Force -ErrorAction SilentlyContinue
+Remove-Item (Join-Path $completeRoot "dist\MPC-BE-Stream-Portable-Setup.exe") -Force -ErrorAction SilentlyContinue
 
 $vsDev = @(
     "C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools\Common7\Tools\VsDevCmd.bat",
@@ -67,7 +69,7 @@ if ($LASTEXITCODE -ne 0) { throw "Resource compilation failed." }
 $libs = "user32.lib gdi32.lib comctl32.lib shell32.lib ole32.lib uuid.lib advapi32.lib shlwapi.lib"
 $portableCmd = "`"$vsDev`" -arch=amd64 -no_logo && cl.exe /nologo /std:c++20 /EHsc /O2 /DUNICODE /D_UNICODE /DPORTABLE_MODE=1 `"$PSScriptRoot\setup_main.cpp`" `"$resFile`" /Fe:`"$portableDist`" /Fo:`"$buildTmp\\p_`" /link /SUBSYSTEM:WINDOWS $libs"
 cmd /c $portableCmd
-if ($LASTEXITCODE -ne 0) { throw "Failed to compile MPC-BE-Stream-Portable-Setup.exe" }
+if ($LASTEXITCODE -ne 0) { throw "Failed to compile MPC-PE-Portable-Setup.exe" }
 
 Copy-Item $portableDist $portableInstall -Force
 Write-Output "PORTABLE_SETUP_READY=$portableInstall ($((Get-Item $portableInstall).Length) bytes)"

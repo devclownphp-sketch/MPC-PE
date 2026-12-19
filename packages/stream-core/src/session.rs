@@ -20,6 +20,12 @@ use crate::retry::RetryPolicy;
 use crate::transport::{CustomHeader, HttpTransport};
 use crate::url_policy::{UrlPolicy, validate_url};
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ReadRole {
+    Playback { epoch: u64 },
+    Probe,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum MemoryBudgetProfile {
     #[default]
@@ -144,11 +150,17 @@ struct SessionInner {
     metrics: Arc<StreamMetrics>,
     retry_policy: RetryPolicy,
     fetch_permits: Arc<Semaphore>,
+    max_workers: usize,
     cancel_tx: watch::Sender<bool>,
     cancel_rx: watch::Receiver<bool>,
+    playback_epoch: AtomicU64,
+    playback_epoch_tx: watch::Sender<u64>,
+    playback_epoch_rx: watch::Receiver<u64>,
     prefetch_cancel: Mutex<Option<watch::Sender<bool>>>,
     prefetch_inflight: Mutex<HashSet<u64>>,
+    prefetch_workers: Mutex<(u64, usize)>,
     prefetch_generation: AtomicU64,
+    next_prefetch_cursor: AtomicU64,
     last_read_end: Mutex<u64>,
     playhead_byte: AtomicU64,
     read_ahead_chunks: u64,
@@ -162,6 +174,25 @@ struct SessionInner {
     sequential_error: Mutex<Option<String>>,
     sequential_staging: Mutex<(u64, Vec<u8>)>,
     sequential_notify: Arc<Notify>,
+}
+
+struct PrefetchWorkerGuard {
+    session: StreamSession,
+    epoch: u64,
+}
+
+impl Drop for PrefetchWorkerGuard {
+    fn drop(&mut self) {
+        let mut guard = self
+            .session
+            .inner
+            .prefetch_workers
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        if guard.0 == self.epoch && guard.1 > 0 {
+            guard.1 -= 1;
+        }
+    }
 }
 
 #[derive(Clone)]
@@ -182,6 +213,7 @@ impl StreamSession {
         let transport = HttpTransport::new(config.policy.clone())?;
         let metrics = Arc::new(StreamMetrics::new(config.max_buffer_bytes));
         let (cancel_tx, cancel_rx) = watch::channel(false);
+        let (playback_epoch_tx, playback_epoch_rx) = watch::channel(0u64);
 
         let mut metadata = probe_resource(
             &transport,
@@ -291,11 +323,17 @@ impl StreamSession {
                 metrics,
                 retry_policy: config.retry_policy,
                 fetch_permits: Arc::new(Semaphore::new(permits)),
+                max_workers: permits,
                 cancel_tx,
                 cancel_rx,
+                playback_epoch: AtomicU64::new(0),
+                playback_epoch_tx,
+                playback_epoch_rx,
                 prefetch_cancel: Mutex::new(None),
                 prefetch_inflight: Mutex::new(HashSet::new()),
+                prefetch_workers: Mutex::new((0, 0)),
                 prefetch_generation: AtomicU64::new(0),
+                next_prefetch_cursor: AtomicU64::new(0),
                 last_read_end: Mutex::new(0),
                 playhead_byte: AtomicU64::new(0),
                 read_ahead_chunks: effective_ahead,
@@ -316,7 +354,7 @@ impl StreamSession {
             if session.inner.metadata.is_seekable && session.inner.metadata.range_verified {
                 if let Some(total) = total_opt {
                     let max_idx = (total.saturating_sub(1)) / csz;
-                    session.schedule_prefetch(0, total, csz);
+                    session.ensure_prefetch_running(0, total, csz, permits);
                     if max_idx > 0 {
                         session.spawn_pinned_tail_chunk(max_idx, total, csz);
                     }
@@ -523,6 +561,24 @@ impl StreamSession {
         *self.inner.cancel_rx.borrow()
     }
 
+    pub fn begin_playback_epoch(&self) -> u64 {
+        let next = self
+            .inner
+            .playback_epoch
+            .fetch_add(1, Ordering::SeqCst)
+            .wrapping_add(1);
+        let _ = self.inner.playback_epoch_tx.send(next);
+        next
+    }
+
+    pub fn subscribe_playback_epoch(&self) -> watch::Receiver<u64> {
+        self.inner.playback_epoch_rx.clone()
+    }
+
+    pub fn is_playback_epoch_current(&self, epoch: u64) -> bool {
+        self.inner.playback_epoch.load(Ordering::SeqCst) == epoch
+    }
+
     pub fn set_max_rx_bytes_per_sec(&self, bytes_per_sec: u64) {
         self.inner.metrics.set_max_rx_bytes_per_sec(bytes_per_sec);
     }
@@ -542,10 +598,11 @@ impl StreamSession {
 
     pub fn sequential_can_serve(&self, start: u64) -> bool {
         let pos = self.inner.sequential_write_pos.load(Ordering::Acquire);
-        if start <= pos.saturating_add(16 * 1024 * 1024) {
-            return true;
-        }
-        false
+        start <= pos.saturating_add(16 * 1024 * 1024)
+    }
+
+    pub fn playhead_byte(&self) -> u64 {
+        self.inner.playhead_byte.load(Ordering::Relaxed)
     }
 
     fn effective_ahead_chunks(&self) -> u64 {
@@ -563,6 +620,7 @@ impl StreamSession {
         let mut cache = self.inner.cache.lock().unwrap_or_else(|e| e.into_inner());
         cache.clear();
         self.inner.metrics.set_buffered_bytes(0);
+        self.inner.metrics.set_ahead_bytes(0);
     }
 
     pub fn refresh_ping_background(&self) {
@@ -580,9 +638,11 @@ impl StreamSession {
     }
 
     fn cancel_prefetch(&self) {
-        self.inner
+        let new_epoch = self
+            .inner
             .prefetch_generation
-            .fetch_add(1, Ordering::SeqCst);
+            .fetch_add(1, Ordering::SeqCst)
+            .wrapping_add(1);
         {
             let mut inflight = self
                 .inner
@@ -590,6 +650,14 @@ impl StreamSession {
                 .lock()
                 .unwrap_or_else(|e| e.into_inner());
             inflight.clear();
+        }
+        {
+            let mut workers = self
+                .inner
+                .prefetch_workers
+                .lock()
+                .unwrap_or_else(|e| e.into_inner());
+            *workers = (new_epoch, 0);
         }
         let mut guard = self
             .inner
@@ -602,15 +670,34 @@ impl StreamSession {
     }
 
     pub async fn read_range(&self, start: u64, len: u64) -> Result<Bytes, StreamError> {
+        let epoch = self.inner.playback_epoch.load(Ordering::SeqCst);
+        self.read_range_with_role(start, len, ReadRole::Playback { epoch })
+            .await
+    }
+
+    pub async fn read_range_with_role(
+        &self,
+        start: u64,
+        len: u64,
+        role: ReadRole,
+    ) -> Result<Bytes, StreamError> {
         if self.is_cancelled() {
             return Err(StreamError::Cancelled);
+        }
+        if let ReadRole::Playback { epoch } = role {
+            if !self.is_playback_epoch_current(epoch) {
+                return Err(StreamError::Cancelled);
+            }
         }
         if !self.inner.metadata.range_verified || !self.inner.metadata.is_seekable {
             return Err(StreamError::NonSeekableResource);
         }
-        let expanded = !self.inner.reading_started.swap(true, Ordering::SeqCst);
-        if expanded {
-            self.inner.sequential_notify.notify_waiters();
+        let is_playback = matches!(role, ReadRole::Playback { .. });
+        if is_playback {
+            let expanded = !self.inner.reading_started.swap(true, Ordering::SeqCst);
+            if expanded {
+                self.inner.sequential_notify.notify_waiters();
+            }
         }
         if len == 0 {
             return Ok(Bytes::new());
@@ -630,6 +717,150 @@ impl StreamSession {
             .checked_add(effective_len - 1)
             .ok_or(StreamError::IntegerOverflow)?;
 
+        let (chunk_size, all_cached, is_pinned_target) = {
+            let cache = self.inner.cache.lock().unwrap_or_else(|e| e.into_inner());
+            let csz = cache.chunk_size();
+            let first = start / csz;
+            let last = requested_end / csz;
+            let cached = cache.is_range_cached(first, last);
+            let pinned = (first..=last).all(|idx| cache.is_pinned(idx))
+                && start.abs_diff(self.inner.playhead_byte.load(Ordering::Relaxed))
+                    > csz.saturating_mul(2);
+            (csz, cached, pinned)
+        };
+
+        let first_chunk = start / chunk_size;
+        let last_chunk = requested_end / chunk_size;
+
+        if !is_playback {
+            let cap = usize::try_from(effective_len).map_err(|_| StreamError::IntegerOverflow)?;
+            let mut out = BytesMut::with_capacity(cap.min(8 * 1024 * 1024));
+            for chunk_idx in first_chunk..=last_chunk {
+                if self.is_cancelled() {
+                    return Err(StreamError::Cancelled);
+                }
+                let chunk_start = chunk_idx
+                    .checked_mul(chunk_size)
+                    .ok_or(StreamError::IntegerOverflow)?;
+                let chunk_end = chunk_start
+                    .checked_add(chunk_size - 1)
+                    .ok_or(StreamError::IntegerOverflow)?
+                    .min(total - 1);
+                let chunk_bytes = self
+                    .get_or_fetch_chunk(
+                        chunk_idx,
+                        chunk_start,
+                        chunk_end,
+                        total,
+                        &self.inner.cancel_rx,
+                    )
+                    .await?;
+                let slice_start = start.saturating_sub(chunk_start) as usize;
+                let slice_end = (requested_end.min(chunk_end) - chunk_start + 1) as usize;
+                if slice_start < slice_end && slice_end <= chunk_bytes.len() {
+                    out.extend_from_slice(&chunk_bytes[slice_start..slice_end]);
+                }
+            }
+            return Ok(out.freeze());
+        }
+
+        let epoch = match role {
+            ReadRole::Playback { epoch } => epoch,
+            ReadRole::Probe => unreachable!(),
+        };
+
+        if all_cached {
+            let cap = usize::try_from(effective_len).map_err(|_| StreamError::IntegerOverflow)?;
+            let mut out = BytesMut::with_capacity(cap.min(8 * 1024 * 1024));
+            let mut cache_hit_ok = true;
+            {
+                let mut cache = self.inner.cache.lock().unwrap_or_else(|e| e.into_inner());
+                for chunk_idx in first_chunk..=last_chunk {
+                    let chunk_start = chunk_idx
+                        .checked_mul(chunk_size)
+                        .ok_or(StreamError::IntegerOverflow)?;
+                    let chunk_end = chunk_start
+                        .checked_add(chunk_size - 1)
+                        .ok_or(StreamError::IntegerOverflow)?
+                        .min(total - 1);
+                    if let Some(chunk_bytes) = cache.get_chunk(chunk_idx) {
+                        let slice_start = start.saturating_sub(chunk_start) as usize;
+                        let slice_end = (requested_end.min(chunk_end) - chunk_start + 1) as usize;
+                        if slice_start < slice_end && slice_end <= chunk_bytes.len() {
+                            out.extend_from_slice(&chunk_bytes[slice_start..slice_end]);
+                        }
+                    } else {
+                        cache_hit_ok = false;
+                        break;
+                    }
+                }
+            }
+            if !cache_hit_ok {
+                return self
+                    .read_range_cold_playback(
+                        start,
+                        requested_end,
+                        effective_len,
+                        total,
+                        chunk_size,
+                        first_chunk,
+                        last_chunk,
+                        is_pinned_target,
+                        epoch,
+                    )
+                    .await;
+            }
+            if !self.is_playback_epoch_current(epoch) {
+                return Err(StreamError::Cancelled);
+            }
+            if !is_pinned_target {
+                {
+                    let mut last_end = self
+                        .inner
+                        .last_read_end
+                        .lock()
+                        .unwrap_or_else(|e| e.into_inner());
+                    *last_end = requested_end.saturating_add(1);
+                }
+                self.inner.playhead_byte.store(start, Ordering::Relaxed);
+                self.evict_behind_playhead(start, total, chunk_size);
+                self.ensure_prefetch_running(
+                    last_chunk.saturating_add(1),
+                    total,
+                    chunk_size,
+                    self.inner.max_workers,
+                );
+            }
+            return Ok(out.freeze());
+        }
+
+        self.read_range_cold_playback(
+            start,
+            requested_end,
+            effective_len,
+            total,
+            chunk_size,
+            first_chunk,
+            last_chunk,
+            is_pinned_target,
+            epoch,
+        )
+        .await
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    async fn read_range_cold_playback(
+        &self,
+        start: u64,
+        requested_end: u64,
+        effective_len: u64,
+        total: u64,
+        chunk_size: u64,
+        first_chunk: u64,
+        last_chunk: u64,
+        is_pinned_target: bool,
+        epoch: u64,
+    ) -> Result<Bytes, StreamError> {
         let disjoint = {
             let mut last_end = self
                 .inner
@@ -637,55 +868,96 @@ impl StreamSession {
                 .lock()
                 .unwrap_or_else(|e| e.into_inner());
             let is_disjoint = *last_end != start;
-            *last_end = requested_end.saturating_add(1);
+            if !is_pinned_target {
+                *last_end = requested_end.saturating_add(1);
+            }
             is_disjoint
         };
-        if disjoint {
+
+        if disjoint && !is_pinned_target && self.is_playback_epoch_current(epoch) {
             self.cancel_prefetch();
-        }
-
-        let chunk_size = {
-            let cache = self.inner.cache.lock().unwrap_or_else(|e| e.into_inner());
-            cache.chunk_size()
-        };
-
-        let first_chunk = start / chunk_size;
-        let last_chunk = requested_end / chunk_size;
-
-        if disjoint {
             self.inner.playhead_byte.store(start, Ordering::Relaxed);
-            self.schedule_prefetch(first_chunk + 1, total, chunk_size);
+            self.inner
+                .next_prefetch_cursor
+                .store(last_chunk.saturating_add(1), Ordering::SeqCst);
+            let ramp_workers = self.inner.max_workers.clamp(1, 4);
+            self.ensure_prefetch_running(
+                last_chunk.saturating_add(1),
+                total,
+                chunk_size,
+                ramp_workers,
+            );
         }
+
+        let (local_cancel_tx, local_cancel_rx) = watch::channel(false);
+        let mut epoch_watch = self.subscribe_playback_epoch();
+        let watcher = if epoch != 0 {
+            let cancel_tx = local_cancel_tx.clone();
+            let expected = epoch;
+            Some(tokio::spawn(async move {
+                loop {
+                    if *epoch_watch.borrow() != expected {
+                        let _ = cancel_tx.send(true);
+                        break;
+                    }
+                    if epoch_watch.changed().await.is_err() {
+                        break;
+                    }
+                }
+            }))
+        } else {
+            None
+        };
 
         let cap = usize::try_from(effective_len).map_err(|_| StreamError::IntegerOverflow)?;
         let mut out = BytesMut::with_capacity(cap.min(8 * 1024 * 1024));
 
-        for chunk_idx in first_chunk..=last_chunk {
-            if self.is_cancelled() {
-                return Err(StreamError::Cancelled);
-            }
-            let chunk_start = chunk_idx
-                .checked_mul(chunk_size)
-                .ok_or(StreamError::IntegerOverflow)?;
-            let chunk_end = chunk_start
-                .checked_add(chunk_size - 1)
-                .ok_or(StreamError::IntegerOverflow)?
-                .min(total - 1);
+        let read_res: Result<(), StreamError> = async {
+            for chunk_idx in first_chunk..=last_chunk {
+                if self.is_cancelled() || !self.is_playback_epoch_current(epoch) {
+                    return Err(StreamError::Cancelled);
+                }
+                let chunk_start = chunk_idx
+                    .checked_mul(chunk_size)
+                    .ok_or(StreamError::IntegerOverflow)?;
+                let chunk_end = chunk_start
+                    .checked_add(chunk_size - 1)
+                    .ok_or(StreamError::IntegerOverflow)?
+                    .min(total - 1);
 
-            let chunk_bytes = self
-                .get_or_fetch_chunk(chunk_idx, chunk_start, chunk_end, total)
-                .await?;
+                let chunk_bytes = self
+                    .get_or_fetch_chunk(chunk_idx, chunk_start, chunk_end, total, &local_cancel_rx)
+                    .await?;
 
-            let slice_start = start.saturating_sub(chunk_start) as usize;
-            let slice_end = (requested_end.min(chunk_end) - chunk_start + 1) as usize;
-            if slice_start < slice_end && slice_end <= chunk_bytes.len() {
-                out.extend_from_slice(&chunk_bytes[slice_start..slice_end]);
+                let slice_start = start.saturating_sub(chunk_start) as usize;
+                let slice_end = (requested_end.min(chunk_end) - chunk_start + 1) as usize;
+                if slice_start < slice_end && slice_end <= chunk_bytes.len() {
+                    out.extend_from_slice(&chunk_bytes[slice_start..slice_end]);
+                }
             }
+            Ok(())
         }
+        .await;
 
-        self.inner.playhead_byte.store(start, Ordering::Relaxed);
-        self.schedule_prefetch(last_chunk + 1, total, chunk_size);
-        self.evict_behind_playhead(start, total, chunk_size);
+        let _ = local_cancel_tx.send(true);
+        if let Some(handle) = watcher {
+            handle.abort();
+        }
+        read_res?;
+
+        if !self.is_playback_epoch_current(epoch) {
+            return Err(StreamError::Cancelled);
+        }
+        if !is_pinned_target {
+            self.inner.playhead_byte.store(start, Ordering::Relaxed);
+            self.evict_behind_playhead(start, total, chunk_size);
+            self.ensure_prefetch_running(
+                last_chunk.saturating_add(1),
+                total,
+                chunk_size,
+                self.inner.max_workers,
+            );
+        }
         Ok(out.freeze())
     }
 
@@ -717,7 +989,7 @@ impl StreamSession {
         if total == 0 || chunk_size == 0 {
             return;
         }
-        let min_keep_chunk = playhead_start / chunk_size;
+        let min_keep_chunk = (playhead_start / chunk_size).saturating_sub(1);
         let mut cache = self.inner.cache.lock().unwrap_or_else(|e| e.into_inner());
         if min_keep_chunk > 0 {
             cache.evict_past_window(min_keep_chunk);
@@ -732,6 +1004,7 @@ impl StreamSession {
         chunk_start: u64,
         chunk_end: u64,
         total: u64,
+        local_cancel: &watch::Receiver<bool>,
     ) -> Result<Bytes, StreamError> {
         {
             let mut cache = self.inner.cache.lock().unwrap_or_else(|e| e.into_inner());
@@ -744,7 +1017,7 @@ impl StreamSession {
             .fetch_validated_range_with_retry(
                 ByteRange::new(chunk_start, chunk_end)?,
                 total,
-                &self.inner.cancel_rx,
+                local_cancel,
                 false,
             )
             .await?;
@@ -758,12 +1031,48 @@ impl StreamSession {
         Ok(data)
     }
 
-    fn schedule_prefetch(&self, next_chunk: u64, total: u64, chunk_size: u64) {
-        if self.inner.read_ahead_chunks == 0 || self.is_cancelled() {
+    fn ensure_prefetch_running(
+        &self,
+        from_chunk: u64,
+        total: u64,
+        chunk_size: u64,
+        target_workers: usize,
+    ) {
+        if self.inner.read_ahead_chunks == 0 || self.is_cancelled() || total == 0 || chunk_size == 0
+        {
             return;
         }
         let max_chunk_idx = (total.saturating_sub(1)) / chunk_size;
-        if next_chunk > max_chunk_idx {
+        let ahead_cap = self.effective_ahead_chunks();
+        let ph_chunk = self.inner.playhead_byte.load(Ordering::Relaxed) / chunk_size.max(1);
+        let upper = max_chunk_idx.min(ph_chunk.saturating_add(ahead_cap));
+        if from_chunk > upper {
+            return;
+        }
+
+        let cur = self.inner.next_prefetch_cursor.load(Ordering::Relaxed);
+        if cur < from_chunk || cur > upper {
+            self.inner
+                .next_prefetch_cursor
+                .store(from_chunk, Ordering::SeqCst);
+        }
+
+        let has_work = {
+            let cache = self.inner.cache.lock().unwrap_or_else(|e| e.into_inner());
+            if cache.current_bytes() >= (cache.max_bytes().saturating_mul(95) / 100) {
+                false
+            } else {
+                let inflight = self
+                    .inner
+                    .prefetch_inflight
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner());
+                cache
+                    .next_uncached_skipping(from_chunk, upper, &inflight)
+                    .is_some()
+            }
+        };
+        if !has_work {
             return;
         }
 
@@ -783,28 +1092,152 @@ impl StreamSession {
         };
 
         let epoch = self.inner.prefetch_generation.load(Ordering::SeqCst);
-        let ahead_cap = self.effective_ahead_chunks();
-        let count = ahead_cap.min(64);
-        let ph_chunk = self.inner.playhead_byte.load(Ordering::Relaxed) / chunk_size.max(1);
+        let desired = target_workers.clamp(1, self.inner.max_workers);
+        let to_spawn = {
+            let mut workers = self
+                .inner
+                .prefetch_workers
+                .lock()
+                .unwrap_or_else(|e| e.into_inner());
+            if workers.0 != epoch {
+                *workers = (epoch, 0);
+            }
+            let avail = desired.saturating_sub(workers.1);
+            workers.1 = workers.1.saturating_add(avail);
+            avail
+        };
 
-        for offset in 0..count {
-            let idx = match next_chunk.checked_add(offset) {
-                Some(v) if v <= max_chunk_idx && v <= ph_chunk.saturating_add(ahead_cap) => v,
-                _ => break,
-            };
-            self.spawn_prefetch_chunk(idx, total, chunk_size, epoch, local_cancel.clone(), true);
+        for _ in 0..to_spawn {
+            let session = self.clone();
+            let worker_cancel = local_cancel.clone();
+            let mut main_cancel = self.inner.cancel_rx.clone();
+            tokio::spawn(async move {
+                let _guard = PrefetchWorkerGuard {
+                    session: session.clone(),
+                    epoch,
+                };
+                let mut wc = worker_cancel;
+                loop {
+                    if *main_cancel.borrow()
+                        || *wc.borrow()
+                        || session.inner.prefetch_generation.load(Ordering::SeqCst) != epoch
+                    {
+                        break;
+                    }
+                    let Some(idx) = session.claim_next_uncached_chunk(total, chunk_size) else {
+                        break;
+                    };
+                    let Some(c_start) = idx.checked_mul(chunk_size) else {
+                        session.release_inflight(idx);
+                        break;
+                    };
+                    let c_end = c_start.saturating_add(chunk_size - 1).min(total - 1);
+                    let Ok(range) = ByteRange::new(c_start, c_end) else {
+                        session.release_inflight(idx);
+                        break;
+                    };
+
+                    let wc_arg = wc.clone();
+                    let res = tokio::select! {
+                        _ = main_cancel.changed() => Err(StreamError::Cancelled),
+                        _ = wc.changed() => Err(StreamError::Cancelled),
+                        r = session.fetch_validated_range_with_retry(range, total, &wc_arg, true) => r,
+                    };
+
+                    let mut keep_going = false;
+                    match res {
+                        Ok(bytes) => {
+                            if !(*main_cancel.borrow() || *wc.borrow())
+                                && session.inner.prefetch_generation.load(Ordering::SeqCst) == epoch
+                            {
+                                let mut cache = session
+                                    .inner
+                                    .cache
+                                    .lock()
+                                    .unwrap_or_else(|e| e.into_inner());
+                                cache.insert_chunk(idx, bytes);
+                                session
+                                    .inner
+                                    .metrics
+                                    .set_buffered_bytes(cache.current_bytes());
+                                let ph = session.inner.playhead_byte.load(Ordering::Relaxed);
+                                session.update_window_metrics(&cache, ph, total);
+                                keep_going = cache.current_bytes()
+                                    < (cache.max_bytes().saturating_mul(95) / 100);
+                            }
+                        }
+                        Err(StreamError::Cancelled) => {}
+                        Err(_) => {
+                            let cur = session.inner.next_prefetch_cursor.load(Ordering::Relaxed);
+                            if idx < cur {
+                                session
+                                    .inner
+                                    .next_prefetch_cursor
+                                    .store(idx, Ordering::Relaxed);
+                            }
+                        }
+                    }
+
+                    session.release_inflight(idx);
+                    if !keep_going {
+                        break;
+                    }
+                }
+            });
         }
     }
 
-    fn spawn_prefetch_chunk(
-        &self,
-        idx: u64,
-        total: u64,
-        chunk_size: u64,
-        epoch: u64,
-        mut worker_local_cancel: watch::Receiver<bool>,
-        chain_next: bool,
-    ) {
+    fn claim_next_uncached_chunk(&self, total: u64, chunk_size: u64) -> Option<u64> {
+        let max_chunk_idx = (total.saturating_sub(1)) / chunk_size.max(1);
+        let ph_chunk = self.inner.playhead_byte.load(Ordering::Relaxed) / chunk_size.max(1);
+        let ahead_cap = self.effective_ahead_chunks();
+        let upper = max_chunk_idx.min(ph_chunk.saturating_add(ahead_cap));
+        let floor = if ph_chunk == 0 && !self.inner.reading_started.load(Ordering::Relaxed) {
+            0
+        } else {
+            ph_chunk.saturating_add(1)
+        };
+        let cache = self.inner.cache.lock().unwrap_or_else(|e| e.into_inner());
+        if cache.current_bytes() >= (cache.max_bytes().saturating_mul(95) / 100) {
+            return None;
+        }
+        let mut inflight = self
+            .inner
+            .prefetch_inflight
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        let cursor = self.inner.next_prefetch_cursor.load(Ordering::Relaxed);
+        let start = if cursor >= floor && cursor <= upper {
+            cursor
+        } else {
+            floor
+        };
+        let picked = cache
+            .next_uncached_skipping(start, upper, &inflight)
+            .or_else(|| {
+                if start > floor {
+                    cache.next_uncached_skipping(floor, start.saturating_sub(1), &inflight)
+                } else {
+                    None
+                }
+            })?;
+        inflight.insert(picked);
+        self.inner
+            .next_prefetch_cursor
+            .store(picked.saturating_add(1), Ordering::Relaxed);
+        Some(picked)
+    }
+
+    fn release_inflight(&self, idx: u64) {
+        let mut inflight = self
+            .inner
+            .prefetch_inflight
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        inflight.remove(&idx);
+    }
+
+    fn spawn_pinned_tail_chunk(&self, idx: u64, total: u64, chunk_size: u64) {
         if self.is_cancelled() {
             return;
         }
@@ -824,35 +1257,26 @@ impl StreamSession {
                 return;
             }
         }
-
         let Some(c_start) = idx.checked_mul(chunk_size) else {
+            self.release_inflight(idx);
             return;
         };
         let c_end = c_start.saturating_add(chunk_size - 1).min(total - 1);
         let Ok(range) = ByteRange::new(c_start, c_end) else {
+            self.release_inflight(idx);
             return;
         };
-
         let session = self.clone();
+        let local_cancel = self.inner.cancel_rx.clone();
         let mut main_cancel = self.inner.cancel_rx.clone();
-
         tokio::spawn(async move {
-            let mut inserted_ok = false;
-            let mut cache_has_room = false;
-            if !(*main_cancel.borrow() || *worker_local_cancel.borrow())
-                && session.inner.prefetch_generation.load(Ordering::SeqCst) == epoch
-            {
-                let cancel_arg = worker_local_cancel.clone();
+            if !*main_cancel.borrow() {
                 let res = tokio::select! {
                     _ = main_cancel.changed() => Err(StreamError::Cancelled),
-                    _ = worker_local_cancel.changed() => Err(StreamError::Cancelled),
-                    r = session.fetch_validated_range_with_retry(range, total, &cancel_arg, true) => r,
+                    r = session.fetch_validated_range_with_retry(range, total, &local_cancel, true) => r,
                 };
-
                 if let Ok(bytes) = res {
-                    if !(*main_cancel.borrow() || *worker_local_cancel.borrow())
-                        && session.inner.prefetch_generation.load(Ordering::SeqCst) == epoch
-                    {
+                    if !*main_cancel.borrow() {
                         let mut cache = session
                             .inner
                             .cache
@@ -865,45 +1289,11 @@ impl StreamSession {
                             .set_buffered_bytes(cache.current_bytes());
                         let ph = session.inner.playhead_byte.load(Ordering::Relaxed);
                         session.update_window_metrics(&cache, ph, total);
-                        cache_has_room =
-                            cache.current_bytes() < (cache.max_bytes().saturating_mul(9) / 10);
-                        inserted_ok = true;
                     }
                 }
             }
-
-            {
-                let mut inflight = session
-                    .inner
-                    .prefetch_inflight
-                    .lock()
-                    .unwrap_or_else(|e| e.into_inner());
-                inflight.remove(&idx);
-            }
-
-            if chain_next && inserted_ok && cache_has_room && !session.is_cancelled() {
-                let max_chunk_idx = (total.saturating_sub(1)) / chunk_size;
-                let ph_chunk = session.inner.playhead_byte.load(Ordering::Relaxed) / chunk_size;
-                let next_idx = idx.saturating_add(64);
-                let ahead_cap = session.effective_ahead_chunks();
-                if next_idx <= max_chunk_idx && next_idx <= ph_chunk.saturating_add(ahead_cap) {
-                    session.spawn_prefetch_chunk(
-                        next_idx,
-                        total,
-                        chunk_size,
-                        epoch,
-                        worker_local_cancel,
-                        true,
-                    );
-                }
-            }
+            session.release_inflight(idx);
         });
-    }
-
-    fn spawn_pinned_tail_chunk(&self, idx: u64, total: u64, chunk_size: u64) {
-        let local_cancel = self.inner.cancel_rx.clone();
-        let epoch = self.inner.prefetch_generation.load(Ordering::SeqCst);
-        self.spawn_prefetch_chunk(idx, total, chunk_size, epoch, local_cancel, false);
     }
 
     async fn fetch_validated_range_with_retry(

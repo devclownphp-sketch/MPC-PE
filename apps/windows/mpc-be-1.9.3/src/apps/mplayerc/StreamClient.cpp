@@ -81,7 +81,9 @@ namespace
 		const CStringW& extraHeaders,
 		const CStringW& filenameHint,
 		bool probeOnly,
-		ULONGLONG maxRxBytesPerSec)
+		ULONGLONG maxRxBytesPerSec,
+		bool ytDlpEnabled,
+		const CStringW& ytDlpPath)
 	{
 		rapidjson::StringBuffer sb;
 		rapidjson::Writer<rapidjson::StringBuffer> w(sb);
@@ -94,6 +96,15 @@ namespace
 		if (probeOnly) {
 			w.Key("probe_only");
 			w.Bool(true);
+		}
+		if (ytDlpEnabled) {
+			w.Key("yt_dlp_enabled");
+			w.Bool(true);
+		}
+		if (!ytDlpPath.IsEmpty()) {
+			const CStringA ydUtf8 = WStrToUTF8(ytDlpPath);
+			w.Key("yt_dlp_path");
+			w.String(ydUtf8.GetString(), ydUtf8.GetLength());
 		}
 
 		std::vector<std::pair<CStringA, CStringA>> hdrs;
@@ -140,6 +151,8 @@ namespace
 		const CStringW& extraHeaders,
 		bool probeOnly,
 		ULONGLONG maxRxBytesPerSec,
+		bool ytDlpEnabled,
+		const CStringW& ytDlpPath,
 		HandshakeHandles& outResult,
 		CStringW& outError,
 		const std::atomic<bool>* cancelFlag,
@@ -223,7 +236,7 @@ namespace
 		StreamLogger::LogAction(L"client", spawnLog);
 
 		const CStringW hint = CStreamClient::ExtractDisplayFilename(url);
-		const CStringA payload = BuildLaunchJson(url, authHeader, extraHeaders, hint, probeOnly, maxRxBytesPerSec);
+		const CStringA payload = BuildLaunchJson(url, authHeader, extraHeaders, hint, probeOnly, maxRxBytesPerSec, ytDlpEnabled, ytDlpPath);
 		DWORD written = 0;
 		if (!::WriteFile(hStdinWrite, payload.GetString(), static_cast<DWORD>(payload.GetLength()), &written, nullptr)) {
 			CloseProcessHandles(pi.hProcess, hStdinWrite, hStdoutRead, true);
@@ -475,16 +488,317 @@ bool CStreamClient::ParseMetadataObject(const void* jsonDocVal, StreamMetadataIn
 	return true;
 }
 
+namespace
+{
+	bool ParseScannedItemObject(const rapidjson::Value& obj, ScannedStreamItem& out)
+	{
+		if (!obj.IsObject()) {
+			return false;
+		}
+		out = ScannedStreamItem{};
+		getJsonValue(obj, "url", out.url);
+		getJsonValue(obj, "redacted_url", out.redactedUrl);
+		getJsonValue(obj, "title", out.title);
+		getJsonValue(obj, "source", out.source);
+		getJsonValue(obj, "content_type", out.contentType);
+		getJsonValue(obj, "seekable", out.seekable);
+		getJsonValue(obj, "resolved_url", out.resolvedUrl);
+		getJsonValue(obj, "error", out.error);
+
+		auto itLen = obj.FindMember("content_length");
+		if (itLen != obj.MemberEnd() && itLen->value.IsUint64()) {
+			out.hasContentLength = true;
+			out.contentLength = itLen->value.GetUint64();
+		}
+		auto itDur = obj.FindMember("duration_seconds");
+		if (itDur != obj.MemberEnd() && itDur->value.IsNumber()) {
+			out.hasDuration = true;
+			out.durationSeconds = itDur->value.GetDouble();
+		}
+		auto itW = obj.FindMember("video_width");
+		if (itW != obj.MemberEnd() && itW->value.IsUint()) {
+			out.videoWidth = itW->value.GetUint();
+		}
+		auto itH = obj.FindMember("video_height");
+		if (itH != obj.MemberEnd() && itH->value.IsUint()) {
+			out.videoHeight = itH->value.GetUint();
+		}
+		auto itChk = obj.FindMember("checked_at_ms");
+		if (itChk != obj.MemberEnd() && itChk->value.IsUint64()) {
+			out.checkedAtMs = itChk->value.GetUint64();
+		}
+		auto itExp = obj.FindMember("expired_at_ms");
+		if (itExp != obj.MemberEnd() && itExp->value.IsUint64()) {
+			out.hasExpiredAt = true;
+			out.expiredAtMs = itExp->value.GetUint64();
+		}
+		return !out.url.IsEmpty();
+	}
+}
+
+int CStreamClient::CountLikelyHttpUrls(const CStringW& text)
+{
+	int count = 0;
+	int pos = 0;
+	const int len = text.GetLength();
+	while (pos < len) {
+		const int p1 = text.Find(L"https://", pos);
+		const int p2 = text.Find(L"http://", pos);
+		int next = -1;
+		if (p1 >= 0 && p2 >= 0) {
+			next = std::min(p1, p2);
+		} else if (p1 >= 0) {
+			next = p1;
+		} else {
+			next = p2;
+		}
+		if (next < 0) {
+			break;
+		}
+		++count;
+		pos = next + 7;
+		if (count >= 100) {
+			break;
+		}
+	}
+	return count;
+}
+
+bool CStreamClient::ScanLinks(
+	const CStringW& text,
+	const CStringW& filePath,
+	const std::vector<ScanLinkInput>& prevEntries,
+	bool ytDlpEnabled,
+	const CStringW& ytDlpPath,
+	ScanLinksReport& outReport,
+	CStringW& outError,
+	const std::atomic<bool>* cancelFlag)
+{
+	outReport = ScanLinksReport{};
+	const CStringW exePath = CStreamClient::FindStreamCoreExe();
+	if (!::PathFileExistsW(exePath)) {
+		outError.Format(L"stream-core.exe not found at %s", exePath.GetString());
+		return false;
+	}
+
+	rapidjson::StringBuffer sb;
+	rapidjson::Writer<rapidjson::StringBuffer> w(sb);
+	w.StartObject();
+	w.Key("mode");
+	w.String("scan_links");
+	w.Key("yt_dlp_enabled");
+	w.Bool(ytDlpEnabled);
+	if (!ytDlpPath.IsEmpty()) {
+		const CStringA ydUtf8 = WStrToUTF8(ytDlpPath);
+		w.Key("yt_dlp_path");
+		w.String(ydUtf8.GetString(), ydUtf8.GetLength());
+	}
+	if (!filePath.IsEmpty()) {
+		const CStringA fpUtf8 = WStrToUTF8(filePath);
+		w.Key("file_path");
+		w.String(fpUtf8.GetString(), fpUtf8.GetLength());
+	} else if (!text.IsEmpty()) {
+		const CStringA txtUtf8 = WStrToUTF8(text);
+		w.Key("text");
+		w.String(txtUtf8.GetString(), txtUtf8.GetLength());
+	}
+	if (!prevEntries.empty()) {
+		w.Key("prev_entries");
+		w.StartArray();
+		for (const auto& pe : prevEntries) {
+			w.StartObject();
+			const CStringA u8 = WStrToUTF8(pe.url);
+			w.Key("url");
+			w.String(u8.GetString(), u8.GetLength());
+			w.Key("was_playable");
+			w.Bool(pe.wasPlayable);
+			if (pe.hasExpiredAt) {
+				w.Key("expired_at_ms");
+				w.Uint64(pe.expiredAtMs);
+			}
+			w.EndObject();
+		}
+		w.EndArray();
+	}
+	w.EndObject();
+
+	CStringA payload(sb.GetString(), static_cast<int>(sb.GetSize()));
+	payload.Append("\n");
+
+	SECURITY_ATTRIBUTES sa = {};
+	sa.nLength = sizeof(sa);
+	sa.bInheritHandle = TRUE;
+
+	HANDLE hStdinRead = nullptr;
+	HANDLE hStdinWrite = nullptr;
+	HANDLE hStdoutRead = nullptr;
+	HANDLE hStdoutWrite = nullptr;
+
+	if (!::CreatePipe(&hStdinRead, &hStdinWrite, &sa, 0)) {
+		outError = L"Failed to create stdin pipe for link scan.";
+		return false;
+	}
+	::SetHandleInformation(hStdinWrite, HANDLE_FLAG_INHERIT, 0);
+	if (!::CreatePipe(&hStdoutRead, &hStdoutWrite, &sa, 0)) {
+		::CloseHandle(hStdinRead);
+		::CloseHandle(hStdinWrite);
+		outError = L"Failed to create stdout pipe for link scan.";
+		return false;
+	}
+	::SetHandleInformation(hStdoutRead, HANDLE_FLAG_INHERIT, 0);
+
+	STARTUPINFOW si = {};
+	si.cb = sizeof(si);
+	si.dwFlags = STARTF_USESTDHANDLES | STARTF_USESHOWWINDOW;
+	si.wShowWindow = SW_HIDE;
+	si.hStdInput = hStdinRead;
+	si.hStdOutput = hStdoutWrite;
+	si.hStdError = hStdoutWrite;
+
+	PROCESS_INFORMATION pi = {};
+	CStringW cmdLine;
+	cmdLine.Format(L"\"%s\"", exePath.GetString());
+	const BOOL created = ::CreateProcessW(
+		exePath,
+		cmdLine.GetBuffer(),
+		nullptr,
+		nullptr,
+		TRUE,
+		CREATE_NO_WINDOW,
+		nullptr,
+		GetProgramDir(),
+		&si,
+		&pi);
+	cmdLine.ReleaseBuffer();
+
+	::CloseHandle(hStdinRead);
+	::CloseHandle(hStdoutWrite);
+
+	if (!created) {
+		::CloseHandle(hStdinWrite);
+		::CloseHandle(hStdoutRead);
+		outError.Format(L"Failed to start stream-core.exe (error %lu).", ::GetLastError());
+		return false;
+	}
+	::CloseHandle(pi.hThread);
+
+	DWORD written = 0;
+	if (!::WriteFile(hStdinWrite, payload.GetString(), static_cast<DWORD>(payload.GetLength()), &written, nullptr)) {
+		CloseProcessHandles(pi.hProcess, hStdinWrite, hStdoutRead, true);
+		outError = L"Failed to write scan request to stream-core.";
+		return false;
+	}
+	::CloseHandle(hStdinWrite);
+	hStdinWrite = nullptr;
+
+	CStringA lineBuf;
+	const ULONGLONG deadline = ::GetTickCount64() + 120000ULL;
+	bool gotLine = false;
+	while (::GetTickCount64() < deadline) {
+		if (cancelFlag && cancelFlag->load()) {
+			break;
+		}
+		DWORD avail = 0;
+		if (!::PeekNamedPipe(hStdoutRead, nullptr, 0, nullptr, &avail, nullptr)) {
+			break;
+		}
+		if (avail > 0) {
+			char buf[8192];
+			DWORD toRead = std::min<DWORD>(avail, sizeof(buf));
+			DWORD bytesRead = 0;
+			if (!::ReadFile(hStdoutRead, buf, toRead, &bytesRead, nullptr) || bytesRead == 0) {
+				break;
+			}
+			lineBuf.Append(buf, static_cast<int>(bytesRead));
+			const int nl = lineBuf.Find('\n');
+			if (nl >= 0) {
+				lineBuf = lineBuf.Left(nl);
+				lineBuf.Trim();
+				gotLine = true;
+				break;
+			}
+			if (lineBuf.GetLength() > 2 * 1024 * 1024) {
+				break;
+			}
+		} else {
+			DWORD exitCode = STILL_ACTIVE;
+			if (::GetExitCodeProcess(pi.hProcess, &exitCode) && exitCode != STILL_ACTIVE) {
+				break;
+			}
+			::Sleep(20);
+		}
+	}
+
+	CloseProcessHandles(pi.hProcess, hStdinWrite, hStdoutRead, !gotLine);
+	if (!gotLine) {
+		outError = (cancelFlag && cancelFlag->load()) ? L"Scan cancelled." : L"Link scan timed out or returned no response.";
+		return false;
+	}
+
+	rapidjson::Document doc;
+	doc.Parse(lineBuf.GetString());
+	if (doc.HasParseError() || !doc.IsObject()) {
+		outError = L"Invalid JSON returned by stream-core scanner.";
+		return false;
+	}
+	bool ok = false;
+	getJsonValue(doc, "ok", ok);
+	if (!ok) {
+		if (!getJsonValue(doc, "error", outError) || outError.IsEmpty()) {
+			outError = L"Link scan failed.";
+		}
+		return false;
+	}
+
+	const auto* repObj = GetJsonObject(doc, "report");
+	if (!repObj) {
+		outError = L"Missing report object in scan response.";
+		return false;
+	}
+	auto readInt = [repObj](const char* key, int& target) {
+		const auto it = repObj->FindMember(key);
+		if (it != repObj->MemberEnd() && it->value.IsUint()) {
+			target = static_cast<int>(it->value.GetUint());
+		}
+	};
+	readInt("total_found", outReport.totalFound);
+	readInt("truncated_count", outReport.truncatedCount);
+	readInt("max_links", outReport.maxLinks);
+	getJsonValue(*repObj, "yt_dlp_available", outReport.ytDlpAvailable);
+	getJsonValue(*repObj, "yt_dlp_path", outReport.ytDlpPath);
+
+	if (const auto itP = repObj->FindMember("playable"); itP != repObj->MemberEnd() && itP->value.IsArray()) {
+		for (const auto& v : itP->value.GetArray()) {
+			ScannedStreamItem item;
+			if (ParseScannedItemObject(v, item)) {
+				outReport.playable.push_back(std::move(item));
+			}
+		}
+	}
+	if (const auto itN = repObj->FindMember("not_playable"); itN != repObj->MemberEnd() && itN->value.IsArray()) {
+		for (const auto& v : itN->value.GetArray()) {
+			ScannedStreamItem item;
+			if (ParseScannedItemObject(v, item)) {
+				outReport.notPlayable.push_back(std::move(item));
+			}
+		}
+	}
+
+	return true;
+}
+
 bool CStreamClient::ProbeUrl(
 	const CStringW& url,
 	const CStringW& authHeader,
 	const CStringW& extraHeaders,
 	StreamMetadataInfo& outMeta,
 	CStringW& outError,
-	const std::atomic<bool>* cancelFlag)
+	const std::atomic<bool>* cancelFlag,
+	bool ytDlpEnabled,
+	const CStringW& ytDlpPath)
 {
 	HandshakeHandles hs;
-	if (!RunStreamCoreHandshake(url, authHeader, extraHeaders, true, 0, hs, outError, cancelFlag, &CStreamClient::ParseMetadataObject)) {
+	if (!RunStreamCoreHandshake(url, authHeader, extraHeaders, true, 0, ytDlpEnabled, ytDlpPath, hs, outError, cancelFlag, &CStreamClient::ParseMetadataObject)) {
 		return false;
 	}
 	outMeta = hs.meta;
@@ -508,12 +822,14 @@ bool CStreamClient::StartSession(
 	StreamMetadataInfo& outMeta,
 	CStringW& outError,
 	const std::atomic<bool>* cancelFlag,
-	ULONGLONG maxRxBytesPerSec)
+	ULONGLONG maxRxBytesPerSec,
+	bool ytDlpEnabled,
+	const CStringW& ytDlpPath)
 {
 	StopSession();
 
 	HandshakeHandles hs;
-	if (!RunStreamCoreHandshake(url, authHeader, extraHeaders, false, maxRxBytesPerSec, hs, outError, cancelFlag, &CStreamClient::ParseMetadataObject)) {
+	if (!RunStreamCoreHandshake(url, authHeader, extraHeaders, false, maxRxBytesPerSec, ytDlpEnabled, ytDlpPath, hs, outError, cancelFlag, &CStreamClient::ParseMetadataObject)) {
 		return false;
 	}
 
@@ -570,7 +886,7 @@ bool CStreamClient::ControlHttpRequest(LPCWSTR verb, LPCWSTR path, CStringA& out
 		token = m_controlToken;
 	}
 
-	HINTERNET hInt = ::InternetOpenW(L"MPC-BE-Stream/0.1", INTERNET_OPEN_TYPE_DIRECT, nullptr, nullptr, 0);
+	HINTERNET hInt = ::InternetOpenW(L"MPC-PE/1.9", INTERNET_OPEN_TYPE_DIRECT, nullptr, nullptr, 0);
 	if (!hInt) {
 		return false;
 	}

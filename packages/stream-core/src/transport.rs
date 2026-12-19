@@ -59,6 +59,7 @@ impl Drop for PooledConn {
 }
 
 type PoolKey = (String, u16, bool);
+type DnsCacheMap = HashMap<(String, u16), (Vec<SocketAddr>, Instant)>;
 
 #[derive(Clone)]
 pub struct HttpTransport {
@@ -66,7 +67,7 @@ pub struct HttpTransport {
     tls_config: Arc<rustls::ClientConfig>,
     connect_timeout: Duration,
     request_timeout: Duration,
-    dns_cache: Arc<Mutex<HashMap<(String, u16), (Vec<SocketAddr>, Instant)>>>,
+    dns_cache: Arc<Mutex<DnsCacheMap>>,
     conn_pool: Arc<Mutex<HashMap<PoolKey, Vec<PooledConn>>>>,
     last_ping_at: Arc<Mutex<Instant>>,
 }
@@ -315,6 +316,7 @@ impl HttpTransport {
         }
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn build_request(
         &self,
         method: &Method,

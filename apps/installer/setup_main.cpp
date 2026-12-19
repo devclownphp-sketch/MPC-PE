@@ -552,30 +552,30 @@ static void CreateDesktopAndStartMenuShortcuts(const fs::path& targetDir)
 
     if (!desktopDir.empty()) {
         CreateShellShortcut(
-            desktopDir / L"MPC-BE Stream.lnk",
+            desktopDir / L"MPC-PE Pink Edition.lnk",
             playerExe,
             targetDir,
             L"",
-            L"MPC-BE Stream 1.9.3.1.1 (@code_ec)"
+            L"MPC-PE 1.9.3.2.1 (Pink Edition) (@code_ec)"
         );
     }
     if (!programsDir.empty()) {
-        fs::path menuDir = programsDir / L"MPC-BE Stream";
+        fs::path menuDir = programsDir / L"MPC-PE Pink Edition";
         CreateShellShortcut(
-            menuDir / L"MPC-BE Stream.lnk",
+            menuDir / L"MPC-PE Pink Edition.lnk",
             playerExe,
             targetDir,
             L"",
-            L"MPC-BE Stream 1.9.3.1.1 (@code_ec)"
+            L"MPC-PE 1.9.3.2.1 (Pink Edition) (@code_ec)"
         );
         std::error_code ec;
         if (fs::exists(uninstExe, ec)) {
             CreateShellShortcut(
-                menuDir / L"Uninstall MPC-BE Stream.lnk",
+                menuDir / L"Uninstall MPC-PE Pink Edition.lnk",
                 uninstExe,
                 targetDir,
                 L"--uninstall --dir \"" + targetDir.wstring() + L"\"",
-                L"Uninstall MPC-BE Stream"
+                L"Uninstall MPC-PE (Pink Edition)"
             );
         }
     }
@@ -590,9 +590,9 @@ static void RegisterUninstallEntry(const fs::path& targetDir)
     fs::copy_file(selfPath, uninstExe, fs::copy_options::overwrite_existing, ec);
 
     const std::wstring uninstCmd = L"\"" + uninstExe.wstring() + L"\" --uninstall --dir \"" + targetDir.wstring() + L"\"";
-    const std::wstring key = L"Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\MPC-BE Stream";
-    SetRegSz(HKEY_CURRENT_USER, key, L"DisplayName", L"MPC-BE Stream 1.9.3.1.1 (@code_ec)");
-    SetRegSz(HKEY_CURRENT_USER, key, L"DisplayVersion", L"1.9.3.1.1");
+    const std::wstring key = L"Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\MPC-PE Pink Edition";
+    SetRegSz(HKEY_CURRENT_USER, key, L"DisplayName", L"MPC-PE 1.9.3.2.1 (Pink Edition) (@code_ec)");
+    SetRegSz(HKEY_CURRENT_USER, key, L"DisplayVersion", L"1.9.3.2.1");
     SetRegSz(HKEY_CURRENT_USER, key, L"Publisher", L"@code_ec (https://t.me/code_ec)");
     SetRegSz(HKEY_CURRENT_USER, key, L"URLInfoAbout", L"https://t.me/code_ec");
     SetRegSz(HKEY_CURRENT_USER, key, L"InstallLocation", targetDir.wstring());
@@ -615,12 +615,15 @@ static bool RunUninstall(const fs::path& targetDir, bool silent)
     const fs::path programsDir = GetKnownFolderPath(FOLDERID_Programs);
     std::error_code ec;
     if (!desktopDir.empty()) {
+        fs::remove(desktopDir / L"MPC-PE Pink Edition.lnk", ec);
         fs::remove(desktopDir / L"MPC-BE Stream.lnk", ec);
     }
     if (!programsDir.empty()) {
+        fs::remove_all(programsDir / L"MPC-PE Pink Edition", ec);
         fs::remove_all(programsDir / L"MPC-BE Stream", ec);
     }
 
+    RegDeleteTreeW(HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\MPC-PE Pink Edition");
     RegDeleteTreeW(HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\MPC-BE Stream");
     RegDeleteTreeW(HKEY_CURRENT_USER, L"Software\\Clients\\Media\\MPC-BE Stream");
     HKEY hReg = nullptr;
@@ -629,7 +632,7 @@ static bool RunUninstall(const fs::path& targetDir, bool silent)
         RegCloseKey(hReg);
     }
 
-    for (const auto& entry : { L"mpc-be64.exe", L"stream-core.exe", L"mpciconlib.dll", L"MPCBEShellExt64.dll", L"MpcVideoRenderer64.ax", L"start-player.cmd", L"Authors.txt", L"Authors mpc-hc team.txt", L"LICENSE.txt", L"THIRD_PARTY_LICENSES.txt", L"README.md" }) {
+    for (const auto& entry : { L"mpc-be64.exe", L"stream-core.exe", L"pe_ffi.dll", L"yt-dlp.exe", L"mpciconlib.dll", L"MPCBEShellExt64.dll", L"MpcVideoRenderer64.ax", L"start-player.cmd", L"Authors.txt", L"Authors mpc-hc team.txt", L"LICENSE.txt", L"THIRD_PARTY_LICENSES.txt", L"README.md" }) {
         fs::remove(targetDir / entry, ec);
     }
     fs::remove_all(targetDir / L"Shaders", ec);
@@ -637,11 +640,11 @@ static bool RunUninstall(const fs::path& targetDir, bool silent)
     fs::remove_all(targetDir / L"logs", ec);
 
     fs::path uninstExe = targetDir / L"uninstall.exe";
-    std::wstring cmd = L"/c ping 127.0.0.1 -n 2 >nul & del /f /q \"" + uninstExe.wstring() + L"\" & rmdir /s /q \"" + targetDir.wstring() + L"\"";
-    ShellExecuteW(nullptr, L"open", L"cmd.exe", cmd.c_str(), nullptr, SW_HIDE);
+    MoveFileExW(uninstExe.c_str(), nullptr, MOVEFILE_DELAY_UNTIL_REBOOT);
+    MoveFileExW(targetDir.c_str(), nullptr, MOVEFILE_DELAY_UNTIL_REBOOT);
 
     if (!silent) {
-        MessageBoxW(nullptr, L"MPC-BE Stream has been uninstalled.", L"MPC-BE Stream Uninstall", MB_OK | MB_ICONINFORMATION);
+        MessageBoxW(nullptr, L"MPC-PE (Pink Edition) has been uninstalled.", L"MPC-PE Uninstall", MB_OK | MB_ICONINFORMATION);
     }
     return true;
 }
@@ -672,19 +675,36 @@ static bool ExtractTarXzPayload(const fs::path& targetDir, HWND hNotifyWnd, std:
 
     wchar_t tmpDir[MAX_PATH] = {};
     GetTempPathW(MAX_PATH, tmpDir);
-    fs::path tmpXz = fs::path(tmpDir) / (L"mpcbepkg_" + std::to_wstring(GetCurrentProcessId()) + L".tar.xz");
-    {
-        std::ofstream pakOut(tmpXz, std::ios::binary | std::ios::trunc);
-        if (!pakOut) {
-            outError = L"Cannot create temporary archive file.";
-            return false;
-        }
-        pakOut.write(reinterpret_cast<const char*>(raw), resSize);
-        if (!pakOut) {
+    GUID pkgGuid = {};
+    wchar_t guidStr[64] = {};
+    if (SUCCEEDED(CoCreateGuid(&pkgGuid))) {
+        swprintf_s(guidStr, L"%08lX%04X%04X%02X%02X%02X%02X%02X%02X%02X%02X",
+            pkgGuid.Data1, pkgGuid.Data2, pkgGuid.Data3,
+            pkgGuid.Data4[0], pkgGuid.Data4[1], pkgGuid.Data4[2], pkgGuid.Data4[3],
+            pkgGuid.Data4[4], pkgGuid.Data4[5], pkgGuid.Data4[6], pkgGuid.Data4[7]);
+    } else {
+        swprintf_s(guidStr, L"%lu_%llu", GetCurrentProcessId(), GetTickCount64());
+    }
+    fs::path tmpXz = fs::path(tmpDir) / (std::wstring(L"mpcbepkg_") + guidStr + L".tar.xz");
+    HANDLE hPak = CreateFileW(tmpXz.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_NEW, FILE_ATTRIBUTE_TEMPORARY, nullptr);
+    if (hPak == INVALID_HANDLE_VALUE) {
+        outError = L"Cannot create unique temporary archive file.";
+        return false;
+    }
+    DWORD totalWritten = 0;
+    while (totalWritten < resSize) {
+        DWORD chunk = (std::min)(resSize - totalWritten, static_cast<DWORD>(1024 * 1024));
+        DWORD wrote = 0;
+        if (!WriteFile(hPak, raw + totalWritten, chunk, &wrote, nullptr) || wrote == 0) {
+            CloseHandle(hPak);
+            std::error_code rmEc;
+            fs::remove(tmpXz, rmEc);
             outError = L"Failed writing temporary archive.";
             return false;
         }
+        totalWritten += wrote;
     }
+    CloseHandle(hPak);
 
     std::error_code ec;
     fs::create_directories(targetDir, ec);
@@ -869,13 +889,13 @@ static fs::path ComputeDefaultDir()
 #if PORTABLE_MODE
     wchar_t exePath[MAX_PATH] = {};
     GetModuleFileNameW(nullptr, exePath, MAX_PATH);
-    return fs::path(exePath).parent_path() / L"MPC-BE-STREAM";
+    return fs::path(exePath).parent_path() / L"MPC-PE";
 #else
     fs::path localApp = GetKnownFolderPath(FOLDERID_LocalAppData);
     if (!localApp.empty()) {
-        return localApp / L"Programs" / L"MPC-BE Stream";
+        return localApp / L"Programs" / L"MPC-PE";
     }
-    return L"C:\\MPC-BE Stream";
+    return L"C:\\MPC-PE";
 #endif
 }
 
@@ -896,12 +916,12 @@ static LRESULT CALLBACK WizardWndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM
         }
 
         const wchar_t* titleText = (PORTABLE_MODE != 0)
-            ? L"MPC-BE Stream 1.9.3.1.1 — Portable Setup"
-            : L"MPC-BE Stream 1.9.3.1.1 — Standard Installer";
+            ? L"MPC-PE 1.9.3.2.1 — Pink Edition Portable Setup"
+            : L"MPC-PE 1.9.3.2.1 — Pink Edition Installer";
         HWND hTitle = CreateWindowExW(0, L"STATIC", titleText, WS_CHILD | WS_VISIBLE, 58, 14, 430, 24, hWnd, reinterpret_cast<HMENU>(IDC_WIZ_TITLE), g_wiz.hInst, nullptr);
         SendMessageW(hTitle, WM_SETFONT, reinterpret_cast<WPARAM>(g_wiz.hFontTitle), TRUE);
 
-        HWND hLink = CreateWindowExW(0, L"SysLink", L"Plugin by @code_ec (<a>https://t.me/code_ec</a>)", WS_CHILD | WS_VISIBLE | WS_TABSTOP, 58, 40, 360, 18, hWnd, reinterpret_cast<HMENU>(IDC_WIZ_LINK), g_wiz.hInst, nullptr);
+        HWND hLink = CreateWindowExW(0, L"SysLink", L"MPC-PE by @code_ec (<a>https://t.me/code_ec</a>)", WS_CHILD | WS_VISIBLE | WS_TABSTOP, 58, 40, 360, 18, hWnd, reinterpret_cast<HMENU>(IDC_WIZ_LINK), g_wiz.hInst, nullptr);
         SendMessageW(hLink, WM_SETFONT, reinterpret_cast<WPARAM>(g_wiz.hFontUi), TRUE);
 
         HWND hSub = CreateWindowExW(0, L"STATIC", L"Destination Folder:", WS_CHILD | WS_VISIBLE, 18, 74, 220, 18, hWnd, reinterpret_cast<HMENU>(IDC_WIZ_SUB), g_wiz.hInst, nullptr);
@@ -934,7 +954,7 @@ static LRESULT CALLBACK WizardWndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM
             EnableWindow(hChkHklm, FALSE);
         }
 
-        HWND hChkLaunch = CreateWindowExW(0, L"BUTTON", L"Launch MPC-BE Stream after setup finishes", WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_AUTOCHECKBOX, 18, 230, 460, 20, hWnd, reinterpret_cast<HMENU>(IDC_WIZ_CHK_LAUNCH), g_wiz.hInst, nullptr);
+        HWND hChkLaunch = CreateWindowExW(0, L"BUTTON", L"Launch MPC-PE (Pink Edition) after setup finishes", WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_AUTOCHECKBOX, 18, 230, 460, 20, hWnd, reinterpret_cast<HMENU>(IDC_WIZ_CHK_LAUNCH), g_wiz.hInst, nullptr);
         SendMessageW(hChkLaunch, WM_SETFONT, reinterpret_cast<WPARAM>(g_wiz.hFontUi), TRUE);
         SendMessageW(hChkLaunch, BM_SETCHECK, BST_CHECKED, 0);
 
@@ -955,7 +975,9 @@ static LRESULT CALLBACK WizardWndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM
 
     case WM_CTLCOLORSTATIC: {
         HDC hdc = reinterpret_cast<HDC>(wParam);
-        SetTextColor(hdc, RGB(230, 234, 240));
+        HWND hCtrl = reinterpret_cast<HWND>(lParam);
+        const int ctrlId = hCtrl ? GetDlgCtrlID(hCtrl) : 0;
+        SetTextColor(hdc, ctrlId == IDC_WIZ_TITLE ? RGB(255, 92, 168) : RGB(230, 234, 240));
         SetBkColor(hdc, RGB(28, 30, 34));
         return reinterpret_cast<LRESULT>(g_wiz.hBgBrush);
     }
@@ -1097,8 +1119,8 @@ static int RunWizardUi()
     int sy = (GetSystemMetrics(SM_CYSCREEN) - h) / 2;
 
     const wchar_t* winTitle = (PORTABLE_MODE != 0)
-        ? L"MPC-BE Stream 1.9.3.1.1 Portable Setup (@code_ec)"
-        : L"MPC-BE Stream 1.9.3.1.1 Setup (@code_ec)";
+        ? L"MPC-PE 1.9.3.2.1 (Pink Edition) Portable Setup (@code_ec)"
+        : L"MPC-PE 1.9.3.2.1 (Pink Edition) Setup (@code_ec)";
 
     g_wiz.hWnd = CreateWindowExW(0, wc.lpszClassName, winTitle, style, sx, sy, w, h, nullptr, nullptr, g_wiz.hInst, nullptr);
     ShowWindow(g_wiz.hWnd, SW_SHOW);
@@ -1125,6 +1147,8 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR, int)
     bool registerOnly = false;
     bool fixLegacyAdmin = false;
     bool uninstall = false;
+    bool relaunch = false;
+    DWORD waitPid = 0;
 
     for (int i = 1; i < argc; ++i) {
         std::wstring arg = argv[i];
@@ -1138,6 +1162,10 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR, int)
             fixLegacyAdmin = true;
         } else if (arg == L"--uninstall") {
             uninstall = true;
+        } else if (arg == L"--relaunch") {
+            relaunch = true;
+        } else if (arg == L"--wait-pid" && i + 1 < argc) {
+            waitPid = wcstoul(argv[++i], nullptr, 10);
         } else if (arg == L"--no-path") {
             g_wiz.opts.addToPath = false;
         } else if (arg == L"--shortcuts") {
@@ -1153,15 +1181,15 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR, int)
     if (help) {
         MessageBoxW(
             nullptr,
-            L"MPC-BE Stream 1.9.3.1.1 Setup (@code_ec - https://t.me/code_ec)\n\n"
+            L"MPC-PE 1.9.3.2.1 (Pink Edition) Setup (@code_ec - https://t.me/code_ec)\n\n"
             L"GUI Wizard:\n"
             L"  Run without arguments for interactive wizard.\n\n"
             L"Silent CLI:\n"
-            L"  --silent --dir \"C:\\Path\\MPC-BE-STREAM\" [--no-path] [--shortcuts]\n"
-            L"  --register --dir \"C:\\Path\\MPC-BE-STREAM\"\n"
-            L"  --fix-legacy-admin --dir \"C:\\Path\\MPC-BE-STREAM\"\n"
-            L"  --uninstall --dir \"C:\\Path\\MPC-BE-Stream\"",
-            L"MPC-BE Stream Setup",
+            L"  --silent --dir \"C:\\Path\\MPC-PE\" [--no-path] [--shortcuts] [--wait-pid PID] [--relaunch]\n"
+            L"  --register --dir \"C:\\Path\\MPC-PE\"\n"
+            L"  --fix-legacy-admin --dir \"C:\\Path\\MPC-PE\"\n"
+            L"  --uninstall --dir \"C:\\Path\\MPC-PE\"",
+            L"MPC-PE (Pink Edition) Setup",
             MB_OK | MB_ICONINFORMATION
         );
         return 0;
@@ -1187,9 +1215,51 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR, int)
     }
 
     if (g_wiz.opts.silent) {
+        if (waitPid > 0) {
+            HANDLE hParent = OpenProcess(SYNCHRONIZE, FALSE, waitPid);
+            if (hParent) {
+                DWORD wr = WaitForSingleObject(hParent, 30000);
+                CloseHandle(hParent);
+                if (wr == WAIT_TIMEOUT) {
+                    return 2;
+                }
+                Sleep(400);
+            }
+        }
         std::wstring err;
         if (!ExecuteInstallPipeline(g_wiz.opts, nullptr, err)) {
             return 1;
+        }
+        if (relaunch) {
+            fs::path playerExe = g_wiz.opts.targetDir / L"mpc-be64.exe";
+            std::wstring cmdLine = L"\"" + playerExe.wstring() + L"\"";
+            std::vector<wchar_t> cmdBuf(cmdLine.begin(), cmdLine.end());
+            cmdBuf.push_back(L'\0');
+            STARTUPINFOW si = {};
+            si.cb = sizeof(si);
+            PROCESS_INFORMATION pi = {};
+            if (CreateProcessW(
+                    playerExe.c_str(),
+                    cmdBuf.data(),
+                    nullptr,
+                    nullptr,
+                    FALSE,
+                    0,
+                    nullptr,
+                    g_wiz.opts.targetDir.c_str(),
+                    &si,
+                    &pi)) {
+                CloseHandle(pi.hThread);
+                CloseHandle(pi.hProcess);
+            }
+            wchar_t selfPath[MAX_PATH] = {};
+            if (GetModuleFileNameW(nullptr, selfPath, MAX_PATH) > 0) {
+                fs::path selfFs(selfPath);
+                std::wstring leaf = selfFs.filename().wstring();
+                if (_wcsicmp(leaf.c_str(), L"MPC-PE-Update.exe") == 0) {
+                    MoveFileExW(selfFs.c_str(), nullptr, MOVEFILE_DELAY_UNTIL_REBOOT);
+                }
+            }
         }
         return 0;
     }

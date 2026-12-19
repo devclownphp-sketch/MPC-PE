@@ -848,11 +848,12 @@ void CPlayerSeekBar::SetColor()
 			tvBackground[1] = { 0, 0, COLOR16(R * 256), COLOR16(G * 256), COLOR16(B * 256), 255 * 256 };
 		}
 
+		const bool isPink = (s.nPeThemeMode == 1);
 		m_penPlayed1.DeleteObject();
-		m_penPlayed1.CreatePen(PS_SOLID, 0, ThemeRGB(30, 35, 40));
+		m_penPlayed1.CreatePen(PS_SOLID, 0, isPink ? ThemeRGB(92, 24, 58) : ThemeRGB(30, 35, 40));
 
 		m_penPlayed2.DeleteObject();
-		m_penPlayed2.CreatePen(PS_SOLID, 0, ThemeRGB(80, 85, 90));
+		m_penPlayed2.CreatePen(PS_SOLID, 0, isPink ? RGB(255, 128, 190) : ThemeRGB(80, 85, 90));
 
 		m_penChapters.DeleteObject();
 		m_penChapters.CreatePen(PS_SOLID, 0, ThemeRGB(255, 255, 255));
@@ -860,24 +861,41 @@ void CPlayerSeekBar::SetColor()
 		m_penRepeatAB.DeleteObject();
 		m_penRepeatAB.CreatePen(PS_SOLID, 0, ThemeRGB(242, 13, 13));
 
-		ThemeRGB(45, 55, 60, R, G, B);
-		tvBufferingProgress[0] = { 0, 0, COLOR16(R * 256), COLOR16(G * 256), COLOR16(B * 256), 255 * 256 };
-		ThemeRGB(65, 70, 75, R, G, B);
-		tvBufferingProgress[1] = { 0, 0, COLOR16(R * 256), COLOR16(G * 256), COLOR16(B * 256), 255 * 256 };
+		if (isPink) {
+			ThemeRGB(68, 30, 50, R, G, B);
+			tvBufferingProgress[0] = { 0, 0, COLOR16(R * 256), COLOR16(G * 256), COLOR16(B * 256), 255 * 256 };
+			ThemeRGB(112, 48, 82, R, G, B);
+			tvBufferingProgress[1] = { 0, 0, COLOR16(R * 256), COLOR16(G * 256), COLOR16(B * 256), 255 * 256 };
 
-		ThemeRGB(0, 5, 10, R, G, B);
-		tvBackgroundEnabledLeft[0] = { 0, 0, COLOR16(R * 256), COLOR16(G * 256), COLOR16(B * 256), 255 * 256 };
-		ThemeRGB(105, 110, 115, R, G, B);
-		tvBackgroundEnabledLeft[1] = { 0, 0, COLOR16(R * 256), COLOR16(G * 256), COLOR16(B * 256), 255 * 256 };
+			tvBackgroundEnabledLeft[0] = { 0, 0, COLOR16(182 * 256), COLOR16(42 * 256), COLOR16(110 * 256), 255 * 256 };
+			tvBackgroundEnabledLeft[1] = { 0, 0, COLOR16(255 * 256), COLOR16(92 * 256), COLOR16(168 * 256), 255 * 256 };
 
-		ThemeRGB(0, 5, 10, R, G, B);
-		tvBackgroundEnabledRight[0] = { 0, 0, COLOR16(R * 256), COLOR16(G * 256), COLOR16(B * 256), 255 * 256 };
-		ThemeRGB(205, 210, 215, R, G, B);
-		tvBackgroundEnabledRight[1] = { 0, 0, COLOR16(R * 256), COLOR16(G * 256), COLOR16(B * 256), 255 * 256 };
+			tvBackgroundEnabledRight[0] = { 0, 0, COLOR16(210 * 256), COLOR16(54 * 256), COLOR16(130 * 256), 255 * 256 };
+			tvBackgroundEnabledRight[1] = { 0, 0, COLOR16(255 * 256), COLOR16(148 * 256), COLOR16(204 * 256), 255 * 256 };
 
-		m_crText = ThemeRGB(135, 140, 145);
-		m_crHighlightedText = ThemeRGB(205, 210, 215);
-		m_crTimeText = ThemeRGB(200, 205, 210);
+			m_crText = ThemeRGB(160, 145, 155);
+			m_crHighlightedText = RGB(255, 214, 234);
+			m_crTimeText = RGB(240, 210, 226);
+		} else {
+			ThemeRGB(45, 55, 60, R, G, B);
+			tvBufferingProgress[0] = { 0, 0, COLOR16(R * 256), COLOR16(G * 256), COLOR16(B * 256), 255 * 256 };
+			ThemeRGB(65, 70, 75, R, G, B);
+			tvBufferingProgress[1] = { 0, 0, COLOR16(R * 256), COLOR16(G * 256), COLOR16(B * 256), 255 * 256 };
+
+			ThemeRGB(0, 5, 10, R, G, B);
+			tvBackgroundEnabledLeft[0] = { 0, 0, COLOR16(R * 256), COLOR16(G * 256), COLOR16(B * 256), 255 * 256 };
+			ThemeRGB(105, 110, 115, R, G, B);
+			tvBackgroundEnabledLeft[1] = { 0, 0, COLOR16(R * 256), COLOR16(G * 256), COLOR16(B * 256), 255 * 256 };
+
+			ThemeRGB(0, 5, 10, R, G, B);
+			tvBackgroundEnabledRight[0] = { 0, 0, COLOR16(R * 256), COLOR16(G * 256), COLOR16(B * 256), 255 * 256 };
+			ThemeRGB(205, 210, 215, R, G, B);
+			tvBackgroundEnabledRight[1] = { 0, 0, COLOR16(R * 256), COLOR16(G * 256), COLOR16(B * 256), 255 * 256 };
+
+			m_crText = ThemeRGB(135, 140, 145);
+			m_crHighlightedText = ThemeRGB(205, 210, 215);
+			m_crTimeText = ThemeRGB(200, 205, 210);
+		}
 	}
 }
 

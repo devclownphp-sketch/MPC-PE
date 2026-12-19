@@ -1,0 +1,10 @@
+[package]
+name = "pe-audiotools"
+version = "0.1.0"
+edition = "2024"
+license = "GPL-3.0-only"
+description = "Pure-Rust audio sample formats, converters, TPDF dither, and bass redirect for MPC-PE (Pink Edition)"
+
+[lib]
+name = "pe_audiotools"
+path = "src/lib.rs"

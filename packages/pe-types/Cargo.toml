@@ -1,0 +1,10 @@
+[package]
+name = "pe-types"
+version = "0.1.0"
+edition = "2024"
+license = "GPL-3.0-only"
+description = "Platform-agnostic media types, brand identity, and timecode math for MPC-PE (Pink Edition)"
+
+[lib]
+name = "pe_types"
+path = "src/lib.rs"

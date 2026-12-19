@@ -288,28 +288,31 @@ void CFlyBar::DrawTelemetry(CDC *pDC, int width, int height)
 			appendPart(botText, sBuf);
 		}
 
+		const int peMode = AfxGetAppSettings().nPeThemeMode;
+		const COLORREF clrTop = (peMode == 1) ? RGB(255, 128, 190) : (peMode == 2 ? RGB(195, 225, 255) : RGB(110, 235, 130));
+		const COLORREF clrBot = (peMode == 1) ? RGB(255, 224, 240) : RGB(185, 215, 240);
 		if (!topText.IsEmpty() && botText.IsEmpty()) {
-			pDC->SetTextColor(RGB(110, 235, 130));
+			pDC->SetTextColor(clrTop);
 			pDC->DrawTextW(topText, CRect(6, 2, textRight, height - 2), DT_RIGHT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
 		} else if (topText.IsEmpty() && !botText.IsEmpty()) {
-			pDC->SetTextColor(RGB(185, 215, 240));
+			pDC->SetTextColor(clrBot);
 			pDC->DrawTextW(botText, CRect(6, 2, textRight, height - 2), DT_RIGHT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
 		} else {
-			pDC->SetTextColor(RGB(110, 235, 130));
+			pDC->SetTextColor(clrTop);
 			pDC->DrawTextW(topText, rcTop, DT_RIGHT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
 
-			pDC->SetTextColor(RGB(185, 215, 240));
+			pDC->SetTextColor(clrBot);
 			pDC->DrawTextW(botText, rcBot, DT_RIGHT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
 		}
 	} else {
-		topText = L"MPC-BE Stream (@code_ec) | t.me/code_ec";
+		topText = L"MPC-PE Pink Edition (@code_ec) | t.me/code_ec";
 		if (showDl)   appendPart(botText, L"DL 0.0 Mbps");
 		if (showFwd)  appendPart(botText, L"Fwd 0M");
 		if (showPing) appendPart(botText, L"Ping --");
 		if (showUl)   appendPart(botText, L"UL 0K");
 		if (showBuf)  appendPart(botText, L"Buf 0M");
 
-		pDC->SetTextColor(RGB(190, 190, 190));
+		pDC->SetTextColor(RGB(255, 128, 190));
 		pDC->DrawTextW(topText, rcTop, DT_RIGHT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
 
 		pDC->SetTextColor(RGB(130, 130, 130));
@@ -455,7 +458,7 @@ void CFlyBar::UpdateWnd(CPoint point)
 		if (point.x < statsRight && m_pMainFrame && m_pMainFrame->IsStreamSessionActive()) {
 			const StreamMetricsInfo& m = m_pMainFrame->GetActiveStreamMetrics();
 			str2.Format(
-				L"MPC-BE Stream (@code_ec - t.me/code_ec) | Ping: %llums | DL: %.1f Mbps (%.2f MB/s) | UL: %.1f KB/s | Buf: %.1f MB",
+				L"MPC-PE Pink Edition (@code_ec - t.me/code_ec) | Ping: %llums | DL: %.1f Mbps (%.2f MB/s) | UL: %.1f KB/s | Buf: %.1f MB",
 				m.pingMs,
 				(m.rxBytesPerSec * 8.0) / 1000000.0,
 				m.rxBytesPerSec / 1000000.0,
