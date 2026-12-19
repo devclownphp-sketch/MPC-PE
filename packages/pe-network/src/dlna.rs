@@ -42,10 +42,10 @@ pub fn parse_ssdp_response(packet: &str) -> Option<DlnaDevice> {
         let val = v.trim();
         match key.as_str() {
             "location" => {
-                if let Ok(parsed) = Url::parse(val) {
-                    if parsed.scheme() == "http" || parsed.scheme() == "https" {
-                        location = Some(parsed.as_str().to_string());
-                    }
+                if let Ok(parsed) = Url::parse(val)
+                    && (parsed.scheme() == "http" || parsed.scheme() == "https")
+                {
+                    location = Some(parsed.as_str().to_string());
                 }
             }
             "server" => server = val.to_string(),
@@ -95,10 +95,10 @@ pub fn discover_dlna_devices(timeout: Duration) -> Vec<DlnaDevice> {
             continue;
         };
         let text = String::from_utf8_lossy(&buf[..n]);
-        if let Some(dev) = parse_ssdp_response(&text) {
-            if seen.insert(dev.location.clone()) {
-                devices.push(dev);
-            }
+        if let Some(dev) = parse_ssdp_response(&text)
+            && seen.insert(dev.location.clone())
+        {
+            devices.push(dev);
         }
     }
 
@@ -156,10 +156,10 @@ pub fn parse_avtransport_control_url(device_xml: &str, location_url: &Url) -> Op
         if raw_ctrl.is_empty() {
             continue;
         }
-        if let Ok(resolved) = location_url.join(&raw_ctrl) {
-            if resolved.scheme() == "http" || resolved.scheme() == "https" {
-                return Some(resolved.as_str().to_string());
-            }
+        if let Ok(resolved) = location_url.join(&raw_ctrl)
+            && (resolved.scheme() == "http" || resolved.scheme() == "https")
+        {
+            return Some(resolved.as_str().to_string());
         }
     }
     None

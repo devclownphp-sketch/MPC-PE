@@ -303,10 +303,10 @@ fn extract_direct_base_url(xml: &str, base: Option<&Url>) -> Result<Option<Url>,
 fn extract_direct_base_url_text(xml: &str) -> Option<&str> {
     let needle = "<BaseURL";
     let start = xml.find(needle)?;
-    if let Some(as_pos) = xml.find("<AdaptationSet") {
-        if start > as_pos {
-            return None;
-        }
+    if let Some(as_pos) = xml.find("<AdaptationSet")
+        && start > as_pos
+    {
+        return None;
     }
     let gt = xml[start..].find('>')? + start;
     let end = xml[gt + 1..].find("</BaseURL>")? + gt + 1;

@@ -997,6 +997,18 @@ bool CStreamClient::SetBandwidthLimit(ULONGLONG bytesPerSec)
 	return ok;
 }
 
+bool CStreamClient::SetQualityMode(const CStringW& mode)
+{
+	CStringW path;
+	path.Format(L"/control/quality?mode=%s", mode.GetString());
+	CStringA body;
+	const bool ok = ControlHttpRequest(L"POST", path.GetString(), body);
+	CStringW msg;
+	msg.Format(L"SetQualityMode mode=%s ok=%d", mode.GetString(), ok ? 1 : 0);
+	StreamLogger::LogAction(L"client", msg);
+	return ok;
+}
+
 void CStreamClient::StopSession()
 {
 	const bool wasActive = m_active.load();

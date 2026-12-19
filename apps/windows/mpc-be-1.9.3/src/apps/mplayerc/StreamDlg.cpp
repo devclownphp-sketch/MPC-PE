@@ -361,14 +361,15 @@ BEGIN_MESSAGE_MAP(CStreamDlg, CResizableDialog)
 	ON_CBN_SELCHANGE(IDC_STREAM_HEADROOM_COMBO, OnCbnSelChangeEstimate)
 	ON_BN_CLICKED(IDOK, OnBnClickedOk)
 	ON_BN_CLICKED(IDC_STREAM_OPEN_FILE_BTN, OnBnClickedOpenFile)
+	ON_BN_CLICKED(IDC_STREAM_BOTTOM_OPTS_BTN, OnBnClickedSeekOpenOptions)
 	ON_BN_CLICKED(IDC_STREAM_CHECK_UPDATE_BTN, OnBnClickedCheckUpdates)
-	ON_BN_CLICKED(IDC_STREAM_DUAL_SUB_BTN, OnBnClickedDualSub)
-	ON_BN_CLICKED(IDC_STREAM_SUB_SEARCH_BTN, OnBnClickedSubSearch)
-	ON_BN_CLICKED(IDC_STREAM_CAST_BTN, OnBnClickedCastDlna)
 	ON_BN_CLICKED(IDC_STREAM_STOP_BTN, OnBnClickedStopStream)
 	ON_BN_CLICKED(IDCANCEL, OnBnClickedCancel)
 	ON_NOTIFY(NM_CLICK, IDC_STREAM_CREDIT_LINK, OnTelegramCodeEc)
 	ON_NOTIFY(NM_RETURN, IDC_STREAM_CREDIT_LINK, OnTelegramCodeEc)
+	ON_NOTIFY(NM_CUSTOMDRAW, IDC_STREAM_CREDIT_LINK, OnCreditLinkCustomDraw)
+	ON_WM_CTLCOLOR()
+	ON_WM_ERASEBKGND()
 	ON_WM_TIMER()
 	ON_WM_DESTROY()
 	ON_MESSAGE(WM_STREAM_PROBE_DONE, OnStreamProbeDone)
@@ -393,8 +394,8 @@ BOOL CStreamDlg::OnInitDialog()
 	m_headroomCombo.SetCurSel(1);
 
 	m_themeCombo.AddString(L"Default Black (Classic)");
-	m_themeCombo.AddString(L"Pink Edition (#FF5CA8)");
-	m_themeCombo.AddString(L"White (Light)");
+	m_themeCombo.AddString(L"Pink Dark (Pink Edition)");
+	m_themeCombo.AddString(L"Pink Light (Light Edition)");
 	SyncThemeComboFromSettings();
 
 	m_urlEdit.SetCueBanner(L"https://example.com/movie-remux.mkv");
@@ -440,10 +441,8 @@ BOOL CStreamDlg::OnInitDialog()
 	AddAnchor(IDC_STREAM_LIVE_TX, BOTTOM_RIGHT);
 	AddAnchor(IDC_STREAM_STOP_BTN, BOTTOM_LEFT);
 	AddAnchor(IDC_STREAM_OPEN_FILE_BTN, BOTTOM_LEFT);
+	AddAnchor(IDC_STREAM_BOTTOM_OPTS_BTN, BOTTOM_LEFT);
 	AddAnchor(IDC_STREAM_CHECK_UPDATE_BTN, BOTTOM_LEFT);
-	AddAnchor(IDC_STREAM_DUAL_SUB_BTN, BOTTOM_LEFT);
-	AddAnchor(IDC_STREAM_SUB_SEARCH_BTN, BOTTOM_LEFT);
-	AddAnchor(IDC_STREAM_CAST_BTN, BOTTOM_LEFT);
 	AddAnchor(IDOK, BOTTOM_RIGHT);
 	AddAnchor(IDCANCEL, BOTTOM_RIGHT);
 
@@ -474,6 +473,7 @@ BOOL CStreamDlg::OnInitDialog()
 		StartLinkScan(L"", L"", true, false);
 	}
 
+	EnsureThemeBrushes();
 	DarkTheme::ThemeDialog(GetSafeHwnd());
 	return TRUE;
 }
@@ -593,7 +593,7 @@ void CStreamDlg::SetPanelMode(PanelMode mode)
 
 	if (CWnd* pBox = GetDlgItem(IDC_STREAM_PANEL_BOX)) {
 		if (mode == PanelMode::Url) {
-			pBox->SetWindowTextW(L"Connection & Auto-Detection");
+			pBox->SetWindowTextW(L"Connection && Auto-Detection");
 		} else if (mode == PanelMode::Queue) {
 			pBox->SetWindowTextW(L"Playable Scanned Videos Queue");
 		} else if (mode == PanelMode::Failed) {
@@ -603,7 +603,7 @@ void CStreamDlg::SetPanelMode(PanelMode mode)
 		} else if (mode == PanelMode::Advanced) {
 			pBox->SetWindowTextW(L"Advanced request headers (optional, memory-only)");
 		} else {
-			pBox->SetWindowTextW(L"Top-Right Bar HUD & Customizable Seek");
+			pBox->SetWindowTextW(L"Top-Right Bar HUD && Customizable Seek");
 		}
 	}
 }
@@ -1508,14 +1508,6 @@ void CStreamDlg::OnBnClickedHudToggle()
 	ApplyHudCheckboxesToSettings();
 }
 
-void CStreamDlg::OnBnClickedSeekKeyframeToggle()
-{
-	CAppSettings& s = AfxGetAppSettings();
-	if (auto* pBtn = static_cast<CButton*>(GetDlgItem(IDC_STREAM_SEEK_KEYFRAME_CHK))) {
-		s.fFastSeek = (pBtn->GetCheck() == BST_CHECKED);
-	}
-}
-
 void CStreamDlg::OnBnClickedSeekApply()
 {
 	ApplySeekSettingsFromControls();
@@ -1776,6 +1768,34 @@ void CStreamDlg::OnTelegramCodeEc(NMHDR* pNMHDR, LRESULT* pResult)
 	}
 }
 
+void CStreamDlg::OnCreditLinkCustomDraw(NMHDR* pNMHDR, LRESULT* pResult)
+{
+	if (!pNMHDR || !pResult) {
+		return;
+	}
+	const CAppSettings& s = AfxGetAppSettings();
+	auto* pCD = reinterpret_cast<LPNMCUSTOMDRAW>(pNMHDR);
+	if (pCD->dwDrawStage == CDDS_PREPAINT) {
+		*pResult = (s.nPeThemeMode == 1 || s.nPeThemeMode == 2) ? CDRF_NOTIFYITEMDRAW : CDRF_DODEFAULT;
+		return;
+	}
+	if (pCD->dwDrawStage == CDDS_ITEMPREPAINT) {
+		if (s.nPeThemeMode == 1 && s.bUseDarkTheme && s.bDarkDialogs) {
+			::SetTextColor(pCD->hdc, RGB(255, 148, 200));
+			::SetBkColor(pCD->hdc, RGB(29, 23, 27));
+			*pResult = CDRF_NEWFONT;
+			return;
+		}
+		if (s.nPeThemeMode == 2 && !s.bUseDarkTheme) {
+			::SetTextColor(pCD->hdc, RGB(194, 24, 91));
+			::SetBkColor(pCD->hdc, RGB(255, 248, 251));
+			*pResult = CDRF_NEWFONT;
+			return;
+		}
+	}
+	*pResult = CDRF_DODEFAULT;
+}
+
 void CStreamDlg::OnTimer(UINT_PTR nIDEvent)
 {
 	if (nIDEvent == TIMER_DLG_AUTOPROBE) {
@@ -1818,254 +1838,79 @@ void CStreamDlg::OnDestroy()
 	__super::OnDestroy();
 }
 
-namespace
-{
-	CStringA EscapeJsonUtf8(const CStringW& input)
-	{
-		const CStringA utf8 = WStrToUTF8(input);
-		CStringA out;
-		for (int i = 0; i < utf8.GetLength(); ++i) {
-			const unsigned char c = static_cast<unsigned char>(utf8[i]);
-			switch (c) {
-				case '\\': out += "\\\\"; break;
-				case '"':  out += "\\\""; break;
-				case '\n': out += "\\n"; break;
-				case '\r': out += "\\r"; break;
-				case '\t': out += "\\t"; break;
-				default:
-					if (c >= 0x20) {
-						out += static_cast<char>(c);
-					}
-					break;
-			}
-		}
-		return out;
-	}
-
-	CStringW ResolvePeHelperExe()
-	{
-		wchar_t modPath[MAX_PATH] = {};
-		if (::GetModuleFileNameW(nullptr, modPath, MAX_PATH) == 0) {
-			return L"stream-core.exe";
-		}
-		CStringW dir(modPath);
-		const int slash = dir.ReverseFind(L'\\');
-		if (slash >= 0) {
-			dir = dir.Left(slash + 1);
-		}
-		const CStringW beside = dir + L"stream-core.exe";
-		if (::GetFileAttributesW(beside) != INVALID_FILE_ATTRIBUTES) {
-			return beside;
-		}
-		return L"stream-core.exe";
-	}
-
-	bool RunPeHelperJson(const CStringA& reqJson, CStringA& outResp, DWORD timeoutMs)
-	{
-		outResp.Empty();
-		SECURITY_ATTRIBUTES sa = {};
-		sa.nLength = sizeof(sa);
-		sa.bInheritHandle = TRUE;
-
-		HANDLE inRead = nullptr, inWrite = nullptr;
-		HANDLE outRead = nullptr, outWrite = nullptr;
-		if (!::CreatePipe(&inRead, &inWrite, &sa, 0)) {
-			return false;
-		}
-		if (!::CreatePipe(&outRead, &outWrite, &sa, 0)) {
-			::CloseHandle(inRead);
-			::CloseHandle(inWrite);
-			return false;
-		}
-		::SetHandleInformation(inWrite, HANDLE_FLAG_INHERIT, 0);
-		::SetHandleInformation(outRead, HANDLE_FLAG_INHERIT, 0);
-
-		const CStringW exe = ResolvePeHelperExe();
-		CStringW cmd;
-		cmd.Format(L"\"%s\"", exe.GetString());
-		std::vector<wchar_t> cmdBuf(cmd.GetLength() + 1);
-		wcscpy_s(cmdBuf.data(), cmdBuf.size(), cmd.GetString());
-
-		STARTUPINFOW si = {};
-		si.cb = sizeof(si);
-		si.dwFlags = STARTF_USESTDHANDLES | STARTF_USESHOWWINDOW;
-		si.wShowWindow = SW_HIDE;
-		si.hStdInput = inRead;
-		si.hStdOutput = outWrite;
-		si.hStdError = outWrite;
-
-		PROCESS_INFORMATION pi = {};
-		const BOOL ok = ::CreateProcessW(
-			exe.GetString(),
-			cmdBuf.data(),
-			nullptr,
-			nullptr,
-			TRUE,
-			CREATE_NO_WINDOW,
-			nullptr,
-			nullptr,
-			&si,
-			&pi);
-		::CloseHandle(inRead);
-		::CloseHandle(outWrite);
-		if (!ok) {
-			::CloseHandle(inWrite);
-			::CloseHandle(outRead);
-			return false;
-		}
-
-		CStringA line = reqJson + "\n";
-		DWORD written = 0;
-		::WriteFile(inWrite, line.GetString(), static_cast<DWORD>(line.GetLength()), &written, nullptr);
-		::CloseHandle(inWrite);
-
-		const ULONGLONG deadline = ::GetTickCount64() + timeoutMs;
-		char buf[4096];
-		while (::GetTickCount64() < deadline) {
-			DWORD avail = 0;
-			if (!::PeekNamedPipe(outRead, nullptr, 0, nullptr, &avail, nullptr)) {
-				break;
-			}
-			if (avail > 0) {
-				DWORD got = 0;
-				const DWORD toRead = (avail < sizeof(buf)) ? avail : static_cast<DWORD>(sizeof(buf));
-				if (::ReadFile(outRead, buf, toRead, &got, nullptr) && got > 0) {
-					if (outResp.GetLength() + static_cast<int>(got) <= 1024 * 1024) {
-						outResp.Append(buf, static_cast<int>(got));
-					}
-					if (outResp.Find('\n') >= 0) {
-						break;
-					}
-				} else {
-					break;
-				}
-			} else {
-				const DWORD waitRes = ::WaitForSingleObject(pi.hProcess, 40);
-				if (waitRes == WAIT_OBJECT_0) {
-					DWORD rem = 0;
-					if (::PeekNamedPipe(outRead, nullptr, 0, nullptr, &rem, nullptr) && rem > 0) {
-						continue;
-					}
-					break;
-				}
-			}
-		}
-
-		if (::WaitForSingleObject(pi.hProcess, 200) == WAIT_TIMEOUT) {
-			::TerminateProcess(pi.hProcess, 1);
-		}
-		::CloseHandle(pi.hThread);
-		::CloseHandle(pi.hProcess);
-		::CloseHandle(outRead);
-		return !outResp.IsEmpty();
-	}
-}
-
 void CStreamDlg::OnBnClickedCheckUpdates()
 {
 	StreamLogger::LogAction(L"dialog", L"clicked Updates button");
 	UpdateChecker::CheckForUpdate(false);
 }
 
-void CStreamDlg::OnBnClickedDualSub()
+void CStreamDlg::EnsureThemeBrushes()
 {
-	constexpr LPCWSTR kSubFilter = L"Subtitles (*.srt;*.vtt;*.ass;*.ssa)|*.srt;*.vtt;*.ass;*.ssa|All Files (*.*)|*.*||";
-	CFileDialog dlg1(TRUE, nullptr, nullptr, OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_HIDEREADONLY, kSubFilter, this);
-	dlg1.m_ofn.lpstrTitle = L"Select Primary Subtitle (Bottom - White)";
-	if (dlg1.DoModal() != IDOK) {
-		return;
+	if (!m_brDarkDlgBg.GetSafeHandle()) {
+		m_brDarkDlgBg.CreateSolidBrush(RGB(29, 23, 27));
 	}
-	CFileDialog dlg2(TRUE, nullptr, nullptr, OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_HIDEREADONLY, kSubFilter, this);
-	dlg2.m_ofn.lpstrTitle = L"Select Secondary Subtitle (Top - Pink)";
-	if (dlg2.DoModal() != IDOK) {
-		return;
+	if (!m_brDarkEditBg.GetSafeHandle()) {
+		m_brDarkEditBg.CreateSolidBrush(RGB(39, 31, 36));
 	}
-	CFileDialog dlgOut(FALSE, L"ass", L"dual_subtitles.ass", OFN_OVERWRITEPROMPT | OFN_PATHMUSTEXIST, L"ASS Subtitle (*.ass)|*.ass||", this);
-	dlgOut.m_ofn.lpstrTitle = L"Save Merged Dual-Language ASS Subtitle";
-	if (dlgOut.DoModal() != IDOK) {
-		return;
+	if (!m_brLightDlgBg.GetSafeHandle()) {
+		m_brLightDlgBg.CreateSolidBrush(RGB(255, 248, 251));
 	}
-
-	CStringA req;
-	req.Format(
-		"{\"mode\":\"sub_merge_dual\",\"primary_sub_path\":\"%s\",\"secondary_sub_path\":\"%s\",\"output_sub_path\":\"%s\",\"play_res_x\":1920,\"play_res_y\":1080}",
-		EscapeJsonUtf8(dlg1.GetPathName()).GetString(),
-		EscapeJsonUtf8(dlg2.GetPathName()).GetString(),
-		EscapeJsonUtf8(dlgOut.GetPathName()).GetString());
-
-	CWaitCursor wait;
-	CStringA resp;
-	if (!RunPeHelperJson(req, resp, 10000) || resp.Find("\"ok\":true") < 0) {
-		AfxMessageBox(L"Failed to merge dual subtitles. Make sure both files are valid SRT/VTT/ASS/SSA subtitles (<= 16 MB each).", MB_OK | MB_ICONERROR);
-		return;
+	if (!m_brLightEditBg.GetSafeHandle()) {
+		m_brLightEditBg.CreateSolidBrush(RGB(255, 255, 255));
 	}
-	CStringW msg;
-	msg.Format(
-		L"Dual-language ASS subtitle created!\n\nPrimary (bottom white) + Secondary (top pink #FF80BE)\nSaved to:\n%s\n\nLoad it via File -> Subtitle -> Load Subtitle (or drag & drop onto the video).",
-		dlgOut.GetPathName().GetString());
-	AfxMessageBox(msg, MB_OK | MB_ICONINFORMATION);
 }
 
-void CStreamDlg::OnBnClickedCastDlna()
+BOOL CStreamDlg::OnEraseBkgnd(CDC* pDC)
 {
-	CWaitCursor wait;
-	CStringA resp;
-	if (!RunPeHelperJson("{\"mode\":\"cast_discover\",\"cast_timeout_ms\":1500}", resp, 6000)) {
-		AfxMessageBox(L"Could not launch DLNA discovery helper (stream-core.exe).", MB_OK | MB_ICONERROR);
-		return;
+	const CAppSettings& s = AfxGetAppSettings();
+	if (s.nPeThemeMode == 1 && s.bUseDarkTheme && s.bDarkDialogs && pDC) {
+		CRect rc;
+		GetClientRect(&rc);
+		pDC->FillSolidRect(&rc, RGB(29, 23, 27));
+		return TRUE;
 	}
-	if (resp.Find("\"location\"") < 0) {
-		AfxMessageBox(
-			L"No UPnP / DLNA Smart TVs or renderers responded on your local Wi-Fi/LAN within 1.5s.\n\n"
-			L"Note: Encrypted proprietary AirPlay 2 and Google Cast v2 protocols require Apple/Google device auth and are not supported yet.",
-			MB_OK | MB_ICONINFORMATION);
-		return;
+	if (s.nPeThemeMode == 2 && !s.bUseDarkTheme && pDC) {
+		CRect rc;
+		GetClientRect(&rc);
+		pDC->FillSolidRect(&rc, RGB(255, 248, 251));
+		return TRUE;
 	}
-	CStringW found;
-	CStringW firstLocation;
-	int pos = 0;
-	int count = 0;
-	while ((pos = resp.Find("\"location\":\"", pos)) >= 0 && count < 8) {
-		pos += 12;
-		const int end = resp.Find('"', pos);
-		if (end <= pos) {
-			break;
+	return __super::OnEraseBkgnd(pDC);
+}
+
+HBRUSH CStreamDlg::OnCtlColor(CDC* pDC, CWnd* pWnd, UINT nCtlColor)
+{
+	EnsureThemeBrushes();
+	const CAppSettings& s = AfxGetAppSettings();
+	bool isEditClass = false;
+	if (nCtlColor == CTLCOLOR_STATIC && pWnd && ::IsWindow(pWnd->m_hWnd)) {
+		wchar_t cls[16] = {};
+		::GetClassNameW(pWnd->m_hWnd, cls, _countof(cls));
+		isEditClass = (_wcsicmp(cls, L"Edit") == 0);
+	}
+	const bool isInput = (nCtlColor == CTLCOLOR_EDIT || nCtlColor == CTLCOLOR_LISTBOX || isEditClass);
+
+	if (s.nPeThemeMode == 1 && s.bUseDarkTheme && s.bDarkDialogs && pDC) {
+		pDC->SetTextColor(RGB(245, 235, 241));
+		if (isInput) {
+			pDC->SetBkColor(RGB(39, 31, 36));
+			return static_cast<HBRUSH>(m_brDarkEditBg.GetSafeHandle());
 		}
-		const CStringW loc = UTF8ToWStr(resp.Mid(pos, end - pos));
-		if (firstLocation.IsEmpty()) {
-			firstLocation = loc;
-		}
-		CStringW line;
-		line.Format(L"%d. %s\n", ++count, loc.GetString());
-		found += line;
-		pos = end + 1;
+		pDC->SetBkColor(RGB(29, 23, 27));
+		return static_cast<HBRUSH>(m_brDarkDlgBg.GetSafeHandle());
 	}
 
-	CStringW activeUrl;
-	m_urlEdit.GetWindowTextW(activeUrl);
-	activeUrl.Trim();
-	if (!firstLocation.IsEmpty() && (activeUrl.Left(7).CompareNoCase(L"http://") == 0 || activeUrl.Left(8).CompareNoCase(L"https://") == 0)) {
-		CStringW ask;
-		ask.Format(L"Discovered %d DLNA device(s):\n\n%s\nPush your current HTTP/HTTPS stream URL to TV #1 now?", count, found.GetString());
-		if (AfxMessageBox(ask, MB_YESNO | MB_ICONQUESTION) == IDYES) {
-			CStringA castReq;
-			castReq.Format(
-				"{\"mode\":\"cast_play\",\"allow_local_targets\":true,\"cast_control_url\":\"%s\",\"url\":\"%s\",\"cast_title\":\"MPC-PE Stream\"}",
-				EscapeJsonUtf8(firstLocation).GetString(),
-				EscapeJsonUtf8(activeUrl).GetString());
-			CStringA castResp;
-			if (RunPeHelperJson(castReq, castResp, 8000) && castResp.Find("\"ok\":true") >= 0) {
-				AfxMessageBox(L"Sent stream to DLNA TV via AVTransport:1!", MB_OK | MB_ICONINFORMATION);
-			} else {
-				AfxMessageBox(L"TV did not accept AVTransport:1 Play (it may be a MediaServer or require a different endpoint).", MB_OK | MB_ICONWARNING);
-			}
-			return;
+	if (s.nPeThemeMode == 2 && !s.bUseDarkTheme && pDC) {
+		pDC->SetTextColor(RGB(30, 24, 29));
+		if (isInput) {
+			pDC->SetBkColor(RGB(255, 255, 255));
+			return static_cast<HBRUSH>(m_brLightEditBg.GetSafeHandle());
 		}
+		pDC->SetBkColor(RGB(255, 248, 251));
+		return static_cast<HBRUSH>(m_brLightDlgBg.GetSafeHandle());
 	}
 
-	CStringW msg;
-	msg.Format(L"Discovered %d UPnP / DLNA device(s) on your LAN:\n\n%s", count, found.GetString());
-	AfxMessageBox(msg, MB_OK | MB_ICONINFORMATION);
+	return __super::OnCtlColor(pDC, pWnd, nCtlColor);
 }
 
 void CStreamDlg::SyncThemeComboFromSettings()
@@ -2082,7 +1927,7 @@ void CStreamDlg::ApplyPeThemePreset(int mode)
 	s.nPeThemeMode = std::clamp(mode, 0, 2);
 	if (s.nPeThemeMode == 0) {
 		s.bUseDarkTheme = true;
-		s.bDarkDialogs = true;
+		s.bDarkDialogs = false;
 		s.bDarkMenu = true;
 		s.bDarkTitle = true;
 		s.nThemeBrightness = 15;
@@ -2108,13 +1953,14 @@ void CStreamDlg::ApplyPeThemePreset(int mode)
 	if (m_pMainFrame && ::IsWindow(m_pMainFrame->m_hWnd)) {
 		m_pMainFrame->SetColor();
 		m_pMainFrame->SetColorTitle();
-		m_pMainFrame->SetColorMenu();
+		m_pMainFrame->ResetMenu();
 		m_pMainFrame->FlyBarSetPos();
 		m_pMainFrame->Invalidate();
 	}
 	s.SaveSettings();
-	DarkTheme::RefreshTheme(GetSafeHwnd());
-	Invalidate();
+	EnsureThemeBrushes();
+	DarkTheme::RefreshDialog(GetSafeHwnd());
+	::RedrawWindow(GetSafeHwnd(), nullptr, nullptr, RDW_INVALIDATE | RDW_ERASE | RDW_FRAME | RDW_ALLCHILDREN | RDW_UPDATENOW);
 }
 
 void CStreamDlg::OnCbnSelChangeTheme()
@@ -2123,52 +1969,4 @@ void CStreamDlg::OnCbnSelChangeTheme()
 	if (sel >= 0 && sel <= 2) {
 		ApplyPeThemePreset(sel);
 	}
-}
-
-void CStreamDlg::OnBnClickedSubSearch()
-{
-	CStringW query;
-	m_urlEdit.GetWindowTextW(query);
-	query.Trim();
-	if (query.IsEmpty()) {
-		AfxMessageBox(
-			L"Type a movie/show name in the URL box first, then click Sub Web.\n\n"
-			L"Note: Set environment variable OPENSUBTITLES_API_KEY (free key from opensubtitles.com).",
-			MB_OK | MB_ICONINFORMATION);
-		return;
-	}
-	CStringA req;
-	req.Format(
-		"{\"mode\":\"sub_search\",\"sub_query\":\"%s\",\"sub_lang\":\"en\"}",
-		EscapeJsonUtf8(query).GetString());
-	CWaitCursor wait;
-	CStringA resp;
-	if (!RunPeHelperJson(req, resp, 10000) || resp.Find("\"ok\":true") < 0) {
-		AfxMessageBox(
-			L"Online subtitle search requires a free OpenSubtitles API key in environment variable OPENSUBTITLES_API_KEY (or internet access).\n\n"
-			L"For offline dual subtitles, use the Dual Subs button next to it.",
-			MB_OK | MB_ICONINFORMATION);
-		return;
-	}
-	CStringW list;
-	int pos = 0;
-	int count = 0;
-	while ((pos = resp.Find("\"release\":\"", pos)) >= 0 && count < 10) {
-		pos += 11;
-		const int end = resp.Find('"', pos);
-		if (end <= pos) {
-			break;
-		}
-		CStringW line;
-		line.Format(L"%d. %s\n", ++count, UTF8ToWStr(resp.Mid(pos, end - pos)).GetString());
-		list += line;
-		pos = end + 1;
-	}
-	if (count == 0) {
-		AfxMessageBox(L"No subtitles found for that query.", MB_OK | MB_ICONINFORMATION);
-		return;
-	}
-	CStringW msg;
-	msg.Format(L"Top %d English subtitle result(s) from OpenSubtitles:\n\n%s", count, list.GetString());
-	AfxMessageBox(msg, MB_OK | MB_ICONINFORMATION);
 }

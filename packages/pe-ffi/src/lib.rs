@@ -2,24 +2,44 @@
 
 use std::ffi::{CStr, c_char};
 use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::path::Path;
 use std::ptr;
 use std::slice;
 
-use pe_audiotools::{DitherInt16, MixerOptions, SampleFormat, build_mix_matrix};
+use pe_audiotools::{
+    DitherInt16, EQ_BAND_COUNT, EqPreset, LoudnessNormalizer, MixerOptions, NightModeCompressor,
+    SampleFormat, TenBandEq, build_mix_matrix,
+};
+use pe_chapters::{ChapterCategory, ChapterTimeline, SkipPolicy, classify_chapter_title};
+use pe_clipper::{ClipRequest, build_lossless_clip_plan};
 use pe_demux_avi::detect_container;
 use pe_demux_mkv::parse_mkv_slice;
 use pe_demux_mp4::parse_mp4_slice;
 use pe_demux_mpeg::detect_packet_layout;
-use pe_subtitles::{SubtitleTrack, auto_parse_bytes};
-use pe_types::{
-    CURRENT_VERSION, MediaContainer, PINK_ACCENT_RGB, PRODUCT_FULL_NAME, ReferenceTime,
-    avg_bitrate_mbps,
+use pe_ipc::{IpcAuthToken, parse_and_auth_request};
+use pe_library::PeLibrary;
+use pe_palette::{
+    LiveStatsSnapshot, default_palette_actions, format_stats_overlay, fuzzy_filter_actions,
 };
+use pe_playlist::{export_m3u, parse_m3u, parse_pls, parse_xspf, sort_series_items};
+use pe_profiles::{MediaProfileContext, ShaderPreset, evaluate_default_profile};
+use pe_search::search_options;
+use pe_subtitles::{
+    SubtitleTrack, auto_parse_bytes, clean_track_sdh, export_srt, rescale_track_fps,
+    strip_sdh_annotations,
+};
+use pe_types::{
+    CURRENT_VERSION, HdrMetadataKind, MediaContainer, PINK_ACCENT_RGB, PRODUCT_FULL_NAME,
+    ReferenceTime, avg_bitrate_mbps,
+};
+use serde::{Deserialize, Serialize};
 
-const VERSION_C: &[u8] = concat!("1.9.3.2.2", "\0").as_bytes();
+const VERSION_C: &[u8] = concat!("1.9.3.2.4", "\0").as_bytes();
 const PRODUCT_C: &[u8] = concat!("MPC-PE (Pink Edition)", "\0").as_bytes();
 const MAX_FFI_DITHER_CHANNELS: usize = 32;
 const MAX_FFI_DITHER_SAMPLES: usize = 16 * 1024 * 1024;
+const MAX_FFI_TEXT_BYTES: usize = 4 * 1024 * 1024;
+const MAX_FFI_KEYFRAMES: usize = 250_000;
 
 pub struct PeSubtitleHandle {
     track: SubtitleTrack,
@@ -30,9 +50,52 @@ pub struct PeDitherHandle {
     channels: usize,
 }
 
+pub struct PeAudioDspHandle {
+    eq: TenBandEq,
+    night: NightModeCompressor,
+    loudness: LoudnessNormalizer,
+    channels: usize,
+    eq_active: bool,
+    night_active: bool,
+    loudness_active: bool,
+}
+
+pub struct PeLibraryHandle {
+    library: PeLibrary,
+}
+
+fn read_c_str_bounded<'a>(ptr: *const c_char, max_bytes: usize) -> Option<&'a str> {
+    if ptr.is_null() {
+        return None;
+    }
+    let cstr = unsafe { CStr::from_ptr(ptr) };
+    let bytes = cstr.to_bytes();
+    if bytes.len() > max_bytes {
+        return None;
+    }
+    std::str::from_utf8(bytes).ok()
+}
+
+fn write_utf8_buf(text: &str, buf: *mut c_char, cap: usize) -> usize {
+    let raw = text.as_bytes();
+    if !buf.is_null() && cap > 0 {
+        let mut copy_len = raw.len().min(cap - 1);
+        while copy_len > 0 && copy_len < raw.len() && (raw[copy_len] & 0xC0) == 0x80 {
+            copy_len -= 1;
+        }
+        unsafe {
+            if copy_len > 0 {
+                ptr::copy_nonoverlapping(raw.as_ptr(), buf as *mut u8, copy_len);
+            }
+            *buf.add(copy_len) = 0;
+        }
+    }
+    raw.len()
+}
+
 #[unsafe(no_mangle)]
 pub extern "C" fn pe_version_utf8() -> *const c_char {
-    debug_assert_eq!(CURRENT_VERSION, "1.9.3.2.2");
+    debug_assert_eq!(CURRENT_VERSION, "1.9.3.2.4");
     VERSION_C.as_ptr() as *const c_char
 }
 
@@ -184,18 +247,7 @@ pub unsafe extern "C" fn pe_sub_active_text_at(
             }
             joined.push_str(&cue.text);
         }
-        let raw = joined.as_bytes();
-        if !buf.is_null() && cap > 0 {
-            let mut copy_len = raw.len().min(cap - 1);
-            while copy_len > 0 && copy_len < raw.len() && (raw[copy_len] & 0xC0) == 0x80 {
-                copy_len -= 1;
-            }
-            unsafe {
-                ptr::copy_nonoverlapping(raw.as_ptr(), buf as *mut u8, copy_len);
-                *buf.add(copy_len) = 0;
-            }
-        }
-        raw.len()
+        write_utf8_buf(&joined, buf, cap)
     }))
     .unwrap_or(0)
 }
@@ -209,6 +261,96 @@ pub unsafe extern "C" fn pe_sub_shift_ms(handle: *mut PeSubtitleHandle, delta_ms
         let h = unsafe { &mut *handle };
         h.track.shift_all_ms(delta_ms);
     }));
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pe_sub_clean_sdh_utf8(
+    raw_utf8: *const c_char,
+    buf: *mut c_char,
+    cap: usize,
+) -> usize {
+    catch_unwind(AssertUnwindSafe(|| {
+        let Some(raw) = read_c_str_bounded(raw_utf8, MAX_FFI_TEXT_BYTES) else {
+            return 0;
+        };
+        let cleaned = strip_sdh_annotations(raw);
+        write_utf8_buf(&cleaned, buf, cap)
+    }))
+    .unwrap_or(0)
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pe_sub_clean_file_srt(
+    in_path_utf8: *const c_char,
+    out_path_utf8: *const c_char,
+    strip_sdh: i32,
+    src_fps: f64,
+    dst_fps: f64,
+) -> i32 {
+    catch_unwind(AssertUnwindSafe(|| {
+        let Some(in_str) = read_c_str_bounded(in_path_utf8, 4096) else {
+            return 0;
+        };
+        let Some(out_str) = read_c_str_bounded(out_path_utf8, 4096) else {
+            return 0;
+        };
+        let in_path = Path::new(in_str);
+        let out_path = Path::new(out_str);
+        if let Ok(meta) = std::fs::symlink_metadata(out_path)
+            && meta.file_type().is_symlink()
+        {
+            return 0;
+        }
+        let Ok(raw_bytes) = std::fs::read(in_path) else {
+            return 0;
+        };
+        if raw_bytes.len() > 16 * 1024 * 1024 {
+            return 0;
+        }
+        let mut track = auto_parse_bytes(&raw_bytes);
+        if track.is_empty() {
+            return 0;
+        }
+        if strip_sdh != 0 {
+            track = clean_track_sdh(&track);
+        }
+        if src_fps.is_finite()
+            && dst_fps.is_finite()
+            && src_fps > 0.0
+            && dst_fps > 0.0
+            && (src_fps - dst_fps).abs() > 1e-6
+        {
+            let Ok(rescaled) = rescale_track_fps(&track, src_fps, dst_fps) else {
+                return 0;
+            };
+            track = rescaled;
+        }
+        let srt = export_srt(&track);
+        let tmp_name = format!(
+            "{}.pe_tmp_{}",
+            out_path
+                .file_name()
+                .and_then(|n| n.to_str())
+                .unwrap_or("sub.srt"),
+            std::process::id()
+        );
+        let tmp_path = out_path.with_file_name(tmp_name);
+        if let Ok(meta) = std::fs::symlink_metadata(&tmp_path)
+            && meta.file_type().is_symlink()
+        {
+            return 0;
+        }
+        if std::fs::write(&tmp_path, srt.as_bytes()).is_err() {
+            let _ = std::fs::remove_file(&tmp_path);
+            return 0;
+        }
+        if std::fs::rename(&tmp_path, out_path).is_err() {
+            let _ = std::fs::remove_file(&tmp_path);
+            return 0;
+        }
+        1
+    }))
+    .unwrap_or(0)
 }
 
 #[unsafe(no_mangle)]
@@ -298,6 +440,164 @@ pub unsafe extern "C" fn pe_audio_dither_free(handle: *mut PeDitherHandle) {
 }
 
 #[unsafe(no_mangle)]
+pub unsafe extern "C" fn pe_audio_eq_preset_gains(
+    preset_id: i32,
+    out_gains_db: *mut f32,
+    out_cap: usize,
+) -> usize {
+    if out_gains_db.is_null() || out_cap < EQ_BAND_COUNT {
+        return 0;
+    }
+    catch_unwind(AssertUnwindSafe(|| {
+        let preset = match preset_id {
+            0 => EqPreset::Flat,
+            1 => EqPreset::Cinema,
+            2 => EqPreset::NightDialogue,
+            3 => EqPreset::BassBoost,
+            4 => EqPreset::VocalClarity,
+            _ => return 0,
+        };
+        let gains = preset.gains_db();
+        unsafe {
+            ptr::copy_nonoverlapping(gains.as_ptr(), out_gains_db, EQ_BAND_COUNT);
+        }
+        EQ_BAND_COUNT
+    }))
+    .unwrap_or(0)
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn pe_audio_dsp_new(sample_rate: u32, channels: usize) -> *mut PeAudioDspHandle {
+    catch_unwind(|| {
+        let eq = TenBandEq::new(sample_rate, channels);
+        let mut night = NightModeCompressor::new(sample_rate, channels);
+        night.set_enabled(false);
+        let mut loudness = LoudnessNormalizer::new(sample_rate, channels);
+        loudness.set_enabled(false);
+        let clamped_channels = eq.channels();
+        Box::into_raw(Box::new(PeAudioDspHandle {
+            eq,
+            night,
+            loudness,
+            channels: clamped_channels,
+            eq_active: false,
+            night_active: false,
+            loudness_active: false,
+        }))
+    })
+    .unwrap_or(ptr::null_mut())
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pe_audio_dsp_set_eq_preset(
+    handle: *mut PeAudioDspHandle,
+    preset_id: i32,
+) -> i32 {
+    if handle.is_null() {
+        return 0;
+    }
+    catch_unwind(AssertUnwindSafe(|| {
+        let h = unsafe { &mut *handle };
+        let preset = match preset_id {
+            0 => EqPreset::Flat,
+            1 => EqPreset::Cinema,
+            2 => EqPreset::NightDialogue,
+            3 => EqPreset::BassBoost,
+            4 => EqPreset::VocalClarity,
+            _ => return 0,
+        };
+        h.eq.set_preset(preset);
+        h.eq_active = preset_id != 0;
+        1
+    }))
+    .unwrap_or(0)
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pe_audio_dsp_set_night_mode(handle: *mut PeAudioDspHandle, enabled: i32) {
+    if handle.is_null() {
+        return;
+    }
+    let _ = catch_unwind(AssertUnwindSafe(|| {
+        let h = unsafe { &mut *handle };
+        let on = enabled != 0;
+        h.night.set_enabled(on);
+        h.night_active = on;
+    }));
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pe_audio_dsp_set_loudness(handle: *mut PeAudioDspHandle, enabled: i32) {
+    if handle.is_null() {
+        return;
+    }
+    let _ = catch_unwind(AssertUnwindSafe(|| {
+        let h = unsafe { &mut *handle };
+        let on = enabled != 0;
+        h.loudness.set_enabled(on);
+        h.loudness_active = on;
+    }));
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pe_audio_dsp_reset(handle: *mut PeAudioDspHandle) {
+    if handle.is_null() {
+        return;
+    }
+    let _ = catch_unwind(AssertUnwindSafe(|| {
+        let h = unsafe { &mut *handle };
+        h.eq.reset();
+        h.night.reset();
+        h.loudness.reset();
+    }));
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pe_audio_dsp_process_f32(
+    handle: *mut PeAudioDspHandle,
+    samples_inout: *mut f32,
+    frames: usize,
+) -> usize {
+    if handle.is_null() || samples_inout.is_null() || frames == 0 {
+        return 0;
+    }
+    catch_unwind(AssertUnwindSafe(|| {
+        let h = unsafe { &mut *handle };
+        if !h.eq_active && !h.night_active && !h.loudness_active {
+            return frames;
+        }
+        let Some(total) = frames.checked_mul(h.channels) else {
+            return 0;
+        };
+        if total == 0 || total > MAX_FFI_DITHER_SAMPLES {
+            return 0;
+        }
+        let buf = unsafe { slice::from_raw_parts_mut(samples_inout, total) };
+        if h.eq_active {
+            h.eq.process_interleaved(buf);
+        }
+        if h.night_active {
+            h.night.process_interleaved(buf);
+        }
+        if h.loudness_active {
+            h.loudness.process_interleaved(buf);
+        }
+        frames
+    }))
+    .unwrap_or(0)
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pe_audio_dsp_free(handle: *mut PeAudioDspHandle) {
+    if handle.is_null() {
+        return;
+    }
+    let _ = catch_unwind(AssertUnwindSafe(|| {
+        drop(unsafe { Box::from_raw(handle) });
+    }));
+}
+
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn pe_audio_build_mix_matrix(
     in_layout: u32,
     out_layout: u32,
@@ -350,6 +650,638 @@ pub unsafe extern "C" fn pe_audio_build_mix_matrix(
             ptr::copy_nonoverlapping(m.coeffs.as_ptr(), out_coeffs, m.coeffs.len());
         }
         1
+    }))
+    .unwrap_or(0)
+}
+
+#[derive(Serialize)]
+struct SearchHitWire<'a> {
+    id: &'a str,
+    page_id: u32,
+    page_name: &'a str,
+    title: &'a str,
+    description: &'a str,
+    control_id: u32,
+    score: u32,
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pe_search_options_json(
+    query_utf8: *const c_char,
+    max_results: usize,
+    buf: *mut c_char,
+    cap: usize,
+) -> usize {
+    catch_unwind(AssertUnwindSafe(|| {
+        let Some(query) = read_c_str_bounded(query_utf8, 4096) else {
+            return 0;
+        };
+        let hits = search_options(query, max_results.clamp(1, 64));
+        let wire: Vec<SearchHitWire<'_>> = hits
+            .iter()
+            .map(|h| SearchHitWire {
+                id: h.entry.id,
+                page_id: h.entry.page_id,
+                page_name: h.entry.page_name,
+                title: h.entry.title,
+                description: h.entry.description,
+                control_id: h.entry.control_id,
+                score: h.score,
+            })
+            .collect();
+        let Ok(json) = serde_json::to_string(&wire) else {
+            return 0;
+        };
+        write_utf8_buf(&json, buf, cap)
+    }))
+    .unwrap_or(0)
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pe_search_options_best(
+    query_utf8: *const c_char,
+    out_page_id: *mut u32,
+    title_buf: *mut c_char,
+    title_cap: usize,
+) -> i32 {
+    if out_page_id.is_null() {
+        return 0;
+    }
+    catch_unwind(AssertUnwindSafe(|| {
+        let Some(query) = read_c_str_bounded(query_utf8, 4096) else {
+            return 0;
+        };
+        let hits = search_options(query, 1);
+        let Some(first) = hits.first() else {
+            return 0;
+        };
+        unsafe {
+            *out_page_id = first.entry.page_id;
+        }
+        let label = format!("{} - {}", first.entry.page_name, first.entry.title);
+        let _ = write_utf8_buf(&label, title_buf, title_cap);
+        1
+    }))
+    .unwrap_or(0)
+}
+
+#[derive(Serialize)]
+struct PaletteHitWire {
+    id: String,
+    category: String,
+    label: String,
+    shortcut: String,
+    score: u32,
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pe_palette_filter_json(
+    query_utf8: *const c_char,
+    max_results: usize,
+    buf: *mut c_char,
+    cap: usize,
+) -> usize {
+    catch_unwind(AssertUnwindSafe(|| {
+        let Some(query) = read_c_str_bounded(query_utf8, 4096) else {
+            return 0;
+        };
+        let actions = default_palette_actions();
+        let hits = fuzzy_filter_actions(&actions, query, max_results.clamp(1, 64));
+        let wire: Vec<PaletteHitWire> = hits
+            .into_iter()
+            .map(|(a, score)| PaletteHitWire {
+                id: a.id,
+                category: a.category,
+                label: a.label,
+                shortcut: a.shortcut,
+                score,
+            })
+            .collect();
+        let Ok(json) = serde_json::to_string(&wire) else {
+            return 0;
+        };
+        write_utf8_buf(&json, buf, cap)
+    }))
+    .unwrap_or(0)
+}
+
+#[derive(Deserialize, Default)]
+#[serde(default)]
+struct StatsSnapshotInput {
+    title: String,
+    container: String,
+    video_codec: String,
+    width: u32,
+    height: u32,
+    fps: f64,
+    dropped_frames: u64,
+    hdr_kind: String,
+    audio_codec: String,
+    audio_channels: u16,
+    bitrate_mbps: f64,
+    dl_mbps: f64,
+    ping_ms: u64,
+    ahead_mb: f64,
+    buf_mb: f64,
+    theme_name: String,
+}
+
+fn parse_hdr_kind(raw: &str) -> HdrMetadataKind {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "hdr10" => HdrMetadataKind::Hdr10,
+        "hdr10+" | "hdr10plus" => HdrMetadataKind::Hdr10Plus,
+        "hlg" => HdrMetadataKind::Hlg,
+        "dolbyvision" | "dolby vision" | "dv" => HdrMetadataKind::DolbyVision,
+        _ => HdrMetadataKind::Sdr,
+    }
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pe_palette_format_stats_json(
+    snapshot_json_utf8: *const c_char,
+    buf: *mut c_char,
+    cap: usize,
+) -> usize {
+    catch_unwind(AssertUnwindSafe(|| {
+        let Some(raw) = read_c_str_bounded(snapshot_json_utf8, 256 * 1024) else {
+            return 0;
+        };
+        let Ok(input) = serde_json::from_str::<StatsSnapshotInput>(raw) else {
+            return 0;
+        };
+        let snap = LiveStatsSnapshot {
+            title: input.title,
+            container: input.container,
+            video_codec: input.video_codec,
+            width: input.width,
+            height: input.height,
+            fps: input.fps,
+            dropped_frames: input.dropped_frames,
+            hdr_kind: parse_hdr_kind(&input.hdr_kind),
+            audio_codec: input.audio_codec,
+            audio_channels: input.audio_channels,
+            bitrate_mbps: input.bitrate_mbps,
+            dl_mbps: input.dl_mbps,
+            ping_ms: input.ping_ms,
+            ahead_mb: input.ahead_mb,
+            buf_mb: input.buf_mb,
+            theme_name: input.theme_name,
+        };
+        let formatted = format_stats_overlay(&snap);
+        write_utf8_buf(&formatted, buf, cap)
+    }))
+    .unwrap_or(0)
+}
+
+#[derive(Serialize)]
+struct ShaderPlanWire {
+    preset_id: &'static str,
+    display_name: String,
+    description: String,
+    is_active: bool,
+    pre_resize_labels: Vec<String>,
+    post_resize_labels: Vec<String>,
+    d3d11_post_scale_labels: Vec<String>,
+    pre_resize_ini: String,
+    post_resize_ini: String,
+    d3d11_post_scale_ini: String,
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pe_profiles_shader_plan_json(
+    preset_id_utf8: *const c_char,
+    buf: *mut c_char,
+    cap: usize,
+) -> usize {
+    catch_unwind(AssertUnwindSafe(|| {
+        let Some(preset_raw) = read_c_str_bounded(preset_id_utf8, 128) else {
+            return 0;
+        };
+        let Some(preset) = ShaderPreset::from_id(preset_raw) else {
+            return 0;
+        };
+        let plan = preset.plan();
+        let wire = ShaderPlanWire {
+            preset_id: preset.id(),
+            is_active: plan.is_active(),
+            pre_resize_ini: plan.pre_resize_ini(),
+            post_resize_ini: plan.post_resize_ini(),
+            d3d11_post_scale_ini: plan.d3d11_post_scale_ini(),
+            display_name: plan.display_name,
+            description: plan.description,
+            pre_resize_labels: plan.pre_resize_labels,
+            post_resize_labels: plan.post_resize_labels,
+            d3d11_post_scale_labels: plan.d3d11_post_scale_labels,
+        };
+        let Ok(json) = serde_json::to_string(&wire) else {
+            return 0;
+        };
+        write_utf8_buf(&json, buf, cap)
+    }))
+    .unwrap_or(0)
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pe_profiles_evaluate_json(
+    ctx_json_utf8: *const c_char,
+    buf: *mut c_char,
+    cap: usize,
+) -> usize {
+    catch_unwind(AssertUnwindSafe(|| {
+        let Some(raw) = read_c_str_bounded(ctx_json_utf8, 256 * 1024) else {
+            return 0;
+        };
+        let Ok(ctx) = serde_json::from_str::<MediaProfileContext>(raw) else {
+            return 0;
+        };
+        let rec = evaluate_default_profile(&ctx);
+        let Ok(json) = serde_json::to_string(&rec) else {
+            return 0;
+        };
+        write_utf8_buf(&json, buf, cap)
+    }))
+    .unwrap_or(0)
+}
+
+fn chapter_category_id(cat: ChapterCategory) -> i32 {
+    match cat {
+        ChapterCategory::Content => 0,
+        ChapterCategory::Opening => 1,
+        ChapterCategory::Recap => 2,
+        ChapterCategory::Ending => 3,
+        ChapterCategory::Preview => 4,
+        ChapterCategory::Credits => 5,
+        ChapterCategory::Sponsor => 6,
+    }
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pe_chapters_classify(
+    title_utf8: *const c_char,
+    start_secs: f64,
+    duration_secs: f64,
+    total_duration_secs: f64,
+) -> i32 {
+    if !start_secs.is_finite() || !duration_secs.is_finite() {
+        return -1;
+    }
+    catch_unwind(AssertUnwindSafe(|| {
+        let Some(title) = read_c_str_bounded(title_utf8, 4096) else {
+            return -1;
+        };
+        let total = if total_duration_secs.is_finite() && total_duration_secs > 0.0 {
+            Some(total_duration_secs)
+        } else {
+            None
+        };
+        chapter_category_id(classify_chapter_title(
+            title,
+            start_secs,
+            duration_secs,
+            total,
+        ))
+    }))
+    .unwrap_or(-1)
+}
+
+#[derive(Deserialize)]
+struct ChapterInputWire {
+    title: String,
+    start_ms: i64,
+}
+
+#[derive(Serialize)]
+struct SkipActionWire {
+    from_ms: i64,
+    to_ms: i64,
+    category_id: i32,
+    category: ChapterCategory,
+    title: String,
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pe_chapters_find_skip_json(
+    chapters_json_utf8: *const c_char,
+    total_ms: i64,
+    position_ms: i64,
+    policy_json_utf8: *const c_char,
+    buf: *mut c_char,
+    cap: usize,
+) -> usize {
+    catch_unwind(AssertUnwindSafe(|| {
+        let Some(raw_chapters) = read_c_str_bounded(chapters_json_utf8, MAX_FFI_TEXT_BYTES) else {
+            return 0;
+        };
+        let Ok(parsed_chapters) = serde_json::from_str::<Vec<ChapterInputWire>>(raw_chapters)
+        else {
+            return 0;
+        };
+        let policy = if let Some(raw_pol) = read_c_str_bounded(policy_json_utf8, 64 * 1024)
+            && !raw_pol.trim().is_empty()
+        {
+            let Ok(p) = serde_json::from_str::<SkipPolicy>(raw_pol) else {
+                return 0;
+            };
+            p
+        } else {
+            SkipPolicy::default()
+        };
+        let raw_list: Vec<(String, ReferenceTime)> = parsed_chapters
+            .into_iter()
+            .map(|c| (c.title, ReferenceTime::from_millis(c.start_ms)))
+            .collect();
+        let timeline = ChapterTimeline::from_raw(raw_list, ReferenceTime::from_millis(total_ms));
+        let Some(action) =
+            timeline.find_skip_target(ReferenceTime::from_millis(position_ms), &policy)
+        else {
+            return 0;
+        };
+        let wire = SkipActionWire {
+            from_ms: action.from.to_millis(),
+            to_ms: action.to.to_millis(),
+            category_id: chapter_category_id(action.category),
+            category: action.category,
+            title: action.title,
+        };
+        let Ok(json) = serde_json::to_string(&wire) else {
+            return 0;
+        };
+        write_utf8_buf(&json, buf, cap)
+    }))
+    .unwrap_or(0)
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn pe_library_new() -> *mut PeLibraryHandle {
+    catch_unwind(|| {
+        Box::into_raw(Box::new(PeLibraryHandle {
+            library: PeLibrary::default(),
+        }))
+    })
+    .unwrap_or(ptr::null_mut())
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pe_library_load_json(path_utf8: *const c_char) -> *mut PeLibraryHandle {
+    catch_unwind(AssertUnwindSafe(|| {
+        let Some(path_str) = read_c_str_bounded(path_utf8, 4096) else {
+            return ptr::null_mut();
+        };
+        let library = PeLibrary::load_or_default(Path::new(path_str));
+        Box::into_raw(Box::new(PeLibraryHandle { library }))
+    }))
+    .unwrap_or(ptr::null_mut())
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pe_library_record_progress(
+    handle: *mut PeLibraryHandle,
+    media_path_utf8: *const c_char,
+    pos_ms: u64,
+    dur_ms: u64,
+    now_ms: u64,
+) -> i32 {
+    if handle.is_null() {
+        return 0;
+    }
+    catch_unwind(AssertUnwindSafe(|| {
+        let h = unsafe { &mut *handle };
+        let Some(media_path) = read_c_str_bounded(media_path_utf8, 4096) else {
+            return 0;
+        };
+        i32::from(
+            h.library
+                .record_progress(media_path, pos_ms, dur_ms, now_ms),
+        )
+    }))
+    .unwrap_or(0)
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pe_library_add_bookmark(
+    handle: *mut PeLibraryHandle,
+    media_path_utf8: *const c_char,
+    name_utf8: *const c_char,
+    pos_ms: u64,
+    created_at_ms: u64,
+) -> i32 {
+    if handle.is_null() {
+        return 0;
+    }
+    catch_unwind(AssertUnwindSafe(|| {
+        let h = unsafe { &mut *handle };
+        let Some(media_path) = read_c_str_bounded(media_path_utf8, 4096) else {
+            return 0;
+        };
+        let Some(name) = read_c_str_bounded(name_utf8, 1024) else {
+            return 0;
+        };
+        i32::from(
+            h.library
+                .add_bookmark(media_path, name, pos_ms, created_at_ms),
+        )
+    }))
+    .unwrap_or(0)
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pe_library_get_resume_ms(
+    handle: *const PeLibraryHandle,
+    media_path_utf8: *const c_char,
+    out_pos_ms: *mut u64,
+) -> i32 {
+    if handle.is_null() || out_pos_ms.is_null() {
+        return 0;
+    }
+    catch_unwind(AssertUnwindSafe(|| {
+        let h = unsafe { &*handle };
+        let Some(media_path) = read_c_str_bounded(media_path_utf8, 4096) else {
+            return 0;
+        };
+        let Some(pos) = h.library.get_resume_ms(media_path) else {
+            return 0;
+        };
+        unsafe {
+            *out_pos_ms = pos;
+        }
+        1
+    }))
+    .unwrap_or(0)
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pe_library_save_atomic(
+    handle: *const PeLibraryHandle,
+    path_utf8: *const c_char,
+) -> i32 {
+    if handle.is_null() {
+        return 0;
+    }
+    catch_unwind(AssertUnwindSafe(|| {
+        let h = unsafe { &*handle };
+        let Some(path_str) = read_c_str_bounded(path_utf8, 4096) else {
+            return 0;
+        };
+        i32::from(h.library.save_atomic(Path::new(path_str)).is_ok())
+    }))
+    .unwrap_or(0)
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pe_library_free(handle: *mut PeLibraryHandle) {
+    if handle.is_null() {
+        return;
+    }
+    let _ = catch_unwind(AssertUnwindSafe(|| {
+        drop(unsafe { Box::from_raw(handle) });
+    }));
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pe_clipper_plan_json(
+    input_utf8: *const c_char,
+    output_utf8: *const c_char,
+    start_ms: i64,
+    end_ms: i64,
+    copy_streams: i32,
+    keyframes_ms: *const i64,
+    keyframe_count: usize,
+    buf: *mut c_char,
+    cap: usize,
+) -> usize {
+    catch_unwind(AssertUnwindSafe(|| {
+        let Some(input_str) = read_c_str_bounded(input_utf8, 4096) else {
+            return 0;
+        };
+        let Some(output_str) = read_c_str_bounded(output_utf8, 4096) else {
+            return 0;
+        };
+        let keyframes: Vec<ReferenceTime> = if !keyframes_ms.is_null() && keyframe_count > 0 {
+            let bounded = keyframe_count.min(MAX_FFI_KEYFRAMES);
+            let slice = unsafe { slice::from_raw_parts(keyframes_ms, bounded) };
+            slice
+                .iter()
+                .map(|&ms| ReferenceTime::from_millis(ms))
+                .collect()
+        } else {
+            Vec::new()
+        };
+        let req = ClipRequest {
+            input_path: Path::new(input_str).to_path_buf(),
+            output_path: Path::new(output_str).to_path_buf(),
+            start: ReferenceTime::from_millis(start_ms),
+            end: ReferenceTime::from_millis(end_ms),
+            copy_streams: copy_streams != 0,
+        };
+        let Ok(plan) = build_lossless_clip_plan(&req, &keyframes) else {
+            return 0;
+        };
+        let Ok(json) = serde_json::to_string(&plan) else {
+            return 0;
+        };
+        write_utf8_buf(&json, buf, cap)
+    }))
+    .unwrap_or(0)
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pe_ipc_generate_token(buf: *mut c_char, cap: usize) -> usize {
+    catch_unwind(AssertUnwindSafe(|| {
+        let Ok(tok) = IpcAuthToken::generate() else {
+            return 0;
+        };
+        write_utf8_buf(tok.as_str(), buf, cap)
+    }))
+    .unwrap_or(0)
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pe_ipc_parse_and_auth_json(
+    raw_line_utf8: *const c_char,
+    expected_token_utf8: *const c_char,
+    buf: *mut c_char,
+    cap: usize,
+) -> i32 {
+    catch_unwind(AssertUnwindSafe(|| {
+        let Some(raw_line) = read_c_str_bounded(raw_line_utf8, 64 * 1024) else {
+            return -1;
+        };
+        let Some(tok_hex) = read_c_str_bounded(expected_token_utf8, 256) else {
+            return -1;
+        };
+        let Ok(expected) = IpcAuthToken::from_hex(tok_hex) else {
+            return -1;
+        };
+        match parse_and_auth_request(raw_line, &expected) {
+            Ok(req) => {
+                let Ok(json) = serde_json::to_string(&req) else {
+                    return -1;
+                };
+                let _ = write_utf8_buf(&json, buf, cap);
+                1
+            }
+            Err(resp) => {
+                let Ok(json) = serde_json::to_string(&resp) else {
+                    return -1;
+                };
+                let _ = write_utf8_buf(&json, buf, cap);
+                0
+            }
+        }
+    }))
+    .unwrap_or(-1)
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pe_playlist_parse_and_sort_json(
+    format_utf8: *const c_char,
+    raw_utf8: *const c_char,
+    sort_series: i32,
+    buf: *mut c_char,
+    cap: usize,
+) -> usize {
+    catch_unwind(AssertUnwindSafe(|| {
+        let Some(fmt) = read_c_str_bounded(format_utf8, 32) else {
+            return 0;
+        };
+        let Some(raw) = read_c_str_bounded(raw_utf8, MAX_FFI_TEXT_BYTES) else {
+            return 0;
+        };
+        let parsed = match fmt.trim().to_ascii_lowercase().as_str() {
+            "m3u" | "m3u8" => parse_m3u(raw),
+            "pls" => parse_pls(raw),
+            "xspf" => parse_xspf(raw),
+            _ => return 0,
+        };
+        let Ok(mut items) = parsed else {
+            return 0;
+        };
+        if sort_series != 0 {
+            sort_series_items(&mut items);
+        }
+        let Ok(json) = serde_json::to_string(&items) else {
+            return 0;
+        };
+        write_utf8_buf(&json, buf, cap)
+    }))
+    .unwrap_or(0)
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pe_playlist_export_m3u(
+    items_json_utf8: *const c_char,
+    buf: *mut c_char,
+    cap: usize,
+) -> usize {
+    catch_unwind(AssertUnwindSafe(|| {
+        let Some(raw) = read_c_str_bounded(items_json_utf8, MAX_FFI_TEXT_BYTES) else {
+            return 0;
+        };
+        let Ok(items) = serde_json::from_str::<Vec<pe_playlist::PlaylistItem>>(raw) else {
+            return 0;
+        };
+        let m3u = export_m3u(&items);
+        write_utf8_buf(&m3u, buf, cap)
     }))
     .unwrap_or(0)
 }

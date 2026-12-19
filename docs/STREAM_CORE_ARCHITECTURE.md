@@ -2,14 +2,14 @@
 
 **Author & Publisher:** **@code_ec** ([https://t.me/code_ec](https://t.me/code_ec))  
 **Repository:** [https://github.com/devclownphp-sketch/MPC-PE](https://github.com/devclownphp-sketch/MPC-PE)  
-**Active Beta Release:** `1.9.3.1.9-beta` (`11` Rust crates · `60` `.rs` files · `523,941` B · `60/60` tests · `pe_ffi.dll` `16` C-ABI exports)  
-**Base Player Attribution:** Upstream **MPC-BE (`1.9.3`)** and **MPC Video Renderer (`0.11.1`)** belong strictly to their original open-source creators (GPLv3). This document covers the custom **MPC-PE (Pink Edition)** Rust crates (`pe-types`, `pe-settings`, `pe-audiotools`, `pe-subtitles`, `pe-hls`, `pe-demux-mkv`, `pe-demux-mp4`, `pe-demux-mpeg`, `pe-demux-avi`, `pe-ffi`, and `stream-core`), player integration, updater, security model, and portable setup built by `@code_ec`.
+**Active Beta Release:** `1.9.3.2.4-beta` (`22` Rust crates · `101` `.rs` files · `30,699` lines · `1,047,162` B · `150/150` tests · `pe_ffi.dll` `46` C-ABI exports · `mpc-pe64.exe`)  
+**Base Player Attribution:** Built on open-source **MPC-BE (`1.9.3`)** and **MPC Video Renderer (`0.11.1`)** by **aleksoid1978 & others** (GPLv3). This document covers `@code_ec`'s custom **MPC-PE (Pink Edition)** 22-crate Rust architecture, live Audio DSP, player integration, Ed25519 updater, security model, and pure-Rust portable setup (`pe-installer-win`).
 
 ---
 
 ## 1. Module & Language Breakdown (`packages/stream-core/`)
 
-`stream-core.exe` (`#![forbid(unsafe_code)]`, Rust 2024 edition) runs as an isolated worker process launched by `mpc-be64.exe` over anonymous `stdin`/`stdout` pipes:
+`stream-core.exe` (`#![forbid(unsafe_code)]`, Rust 2024 edition) runs as an isolated worker process launched by `mpc-pe64.exe` over anonymous `stdin`/`stdout` pipes:
 
 | Module (`src/`) | Lines | Responsibility |
 |---|---:|---|
@@ -23,7 +23,7 @@
 | `range.rs` | 182 | Strict 64-bit HTTP `Range` / `Content-Range` parser and validation (`> 150 GB` safe) |
 | `buffer.rs` | 149 | `BoundedChunkCache` LRU cache with chunk pinning (chunk `0` + tail `moov`/`Cues` or chunks `0..=3` for sequential mode) and `evict_past_window` |
 | `url_policy.rs` | 143 | `http`/`https` validation, SSRF IPv4/IPv6/loopback/metadata blocking, cross-origin credential stripping (`same_origin`), URL token redaction |
-| `logger.rs` | 95 | Thread-safe size-rotated diagnostic log writer (`logs/mpc-be-stream.log`) |
+| `logger.rs` | 103 | Thread-safe size-rotated diagnostic log writer (`logs/mpc-pe.log`) |
 | `error.rs` | 75 | Typed error enum (`StreamError`) with retry classification |
 | `retry.rs` | 45 | Exponential backoff + `Retry-After` honoring for `408`/`429`/`5xx` |
 | `lib.rs` | 14 | Public crate exports |

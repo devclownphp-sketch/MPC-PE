@@ -12,9 +12,19 @@ path = "src/lib.rs"
 
 [dependencies]
 pe-audiotools = { path = "../pe-audiotools" }
+pe-chapters = { path = "../pe-chapters" }
+pe-clipper = { path = "../pe-clipper" }
 pe-demux-avi = { path = "../pe-demux-avi" }
 pe-demux-mkv = { path = "../pe-demux-mkv" }
 pe-demux-mp4 = { path = "../pe-demux-mp4" }
 pe-demux-mpeg = { path = "../pe-demux-mpeg" }
+pe-ipc = { path = "../pe-ipc" }
+pe-library = { path = "../pe-library" }
+pe-palette = { path = "../pe-palette" }
+pe-playlist = { path = "../pe-playlist" }
+pe-profiles = { path = "../pe-profiles" }
+pe-search = { path = "../pe-search" }
 pe-subtitles = { path = "../pe-subtitles" }
 pe-types = { path = "../pe-types" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"

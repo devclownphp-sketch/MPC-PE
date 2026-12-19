@@ -1,6 +1,6 @@
 # MPC-PE (Pink Edition) — Changelog & Verification (`@code_ec`)
 
-**Version Scheme:** `1.9.3.2.2` (`beta` — `1.9.3` = upstream MPC-BE base; `.2.2` = `@code_ec` **MPC-PE — Pink Edition** progressing toward `x.x.x.2.5`)  
+**Version Scheme:** `1.9.3.2.4` (`beta` — `1.9.3` = upstream MPC-BE base; `.2.4` = `@code_ec` **MPC-PE — Pink Edition** progressing toward `x.x.x.2.5`)  
 **Author & Publisher:** **@code_ec** ([https://t.me/code_ec](https://t.me/code_ec))  
 **Base Attribution:** Built on open-source MPC-BE (`1.9.3`) by **aleksoid1978 & others** (MPC-BE, MPC Video Renderer, FFmpeg, Rust — GPLv3).
 
@@ -10,7 +10,9 @@
 
 | Release | Tag | Date | Channel | Upstream Base | Highlights |
 |---|---|---|---|---|---|
-| **MPC-PE 1.9.3.2.2 (Beta — Pink Edition)** | `1.9.3.2.2-beta` | 2026-12-19 | `beta` (`Pre-release`) | `1.9.3` | Merged duplicate jump-distance & keyframe seek controls in `Ctrl+O → HUD / Seek` with single source of truth `Options (O) → Misc / Playback`, immediate `SaveSettings()`, live `sample-links-test.txt` (`7` playable / `1` dead `404`) |
+| **MPC-PE 1.9.3.2.4 (Beta — Pink Edition)** | `1.9.3.2.4-beta` | 2026-12-19 | `beta` (`Pre-release`) | `1.9.3` | Retired `apps/installer/setup_main.cpp` with **100% pure-Rust `pe-installer-win`** (`22` crates, `101` `.rs` files, `30,699` lines, `8.01%` non-`ExtLib` / `1.21%` full repo, `150/150` tests, `0` `cmd.exe`), live Rust PCM Audio DSP inside `AudioSwitcher` (`10`-band EQ + Night-Mode DRC + EBU R128 Loudness), dedicated `Options (O) → MPC-PE (Pink Edition)` page (`IDD_PPAGEMPCPE`) with exact child-control focus redirect, expanded `Ctrl+K` Command Palette (`33` actions), live `pe-profiles` Auto-Profiles, live `pe-chapters` Intro/OP/ED auto-skip, live `/control/quality` stream switcher, `pe-clipper` lossless A-B clip export, `pe-subtitles` SDH cleaner + `25 <-> 23.976 fps` resync, natural `S01E01 -> S01E10` playlist sort, authenticated loopback TCP `ipc_server`, live renderer FPS/drop stats (`Shift+I`), **`46`** `pe_ffi.dll` exports |
+| **MPC-PE 1.9.3.2.3 (Beta — Pink Edition)** | `1.9.3.2.3-beta` | 2026-12-19 | `beta` (`History`) | `1.9.3` | Millisecond hot-start & pre-loaded RAM seek (`8 MiB` head + `4 MiB` tail pinning, metadata-read epoch guard, `32–64 MiB` back cushion, `32` WinINet loopback conns, `160 ms` arrow-burst coalescing), **21** pure-Rust crates (`147/147` tests, `38` `pe_ffi.dll` exports, `7.58%` non-`ExtLib` Rust), live `Options (O)` word-by-word search, `Ctrl+K` Command Palette, `Shift+I` Stats Overlay, fixed 3-theme contrast (`Default Black` / `Pink Dark` / `Pink Light`), removed unused Dual Subs / Sub Web / Cast-TV clutter |
+| **MPC-PE 1.9.3.2.2 (Beta — Pink Edition)** | `1.9.3.2.2-beta` | 2026-12-19 | `beta` (`History`) | `1.9.3` | Merged duplicate jump-distance & keyframe seek controls in `Ctrl+O → HUD / Seek` with single source of truth `Options (O) → Misc / Playback`, immediate `SaveSettings()`, live `sample-links-test.txt` (`7` playable / `1` dead `404`) |
 | **MPC-PE 1.9.3.2.1 (Beta — Pink Edition)** | `1.9.3.2.1-beta` | 2026-12-19 | `beta` (`History`) | `1.9.3` | Selectable `Default Black / Pink Edition #FF5CA8 / White` live Theme switcher, DLNA `AVTransport:1` XML resolver + TV push + `cast_stop`, OpenSubtitles `sub_search` (`Sub Web`), `SEC-05` fixed (`0` `cmd.exe` in `setup_main.cpp`), synced `MPC-PE\MPC-PE-beta` & `MPC-BE-SC` |
 | **MPC-PE 1.9.3.2.0 (Beta — Pink Edition)** | `1.9.3.2.0-beta` | 2026-12-19 | `beta` (`History`) | `1.9.3` | Bundled `yt-dlp 2026.12.12`, offline Ed25519 key pinned, `13` Rust crates (`AdaptiveBridge` HLS/DASH, `pe-network`, `pe-installer`, dual-sub ASS merger), Pink `#FF5CA8` theme, `Updates`/`Dual Subs`/`Cast/DLNA` buttons (`67/67` unique tests) |
 | **MPC-PE 1.9.3.1.9 (Beta — Pink Edition)** | `1.9.3.1.9-beta` | 2026-12-19 | `beta` (`History`) | `1.9.3` | `11` Rust crates (`pe-hls` + IPC, `pe-demux-mp4`, `pe-demux-mpeg`, `pe-demux-avi`, `16` `pe_ffi.dll` exports, `60/60` tests, `MPC-BE-SC` synced) |
@@ -27,6 +29,85 @@
 | **MPC-BE Stream 1.9.3.0.3** | `1.9.3.0.3` | 2026-12-17 | History | `1.9.3` | Pre-Play track & title auto-detection, warm hot-start playback, instant seekbar/OSD repaint |
 | **MPC-BE Stream 1.9.3.0.2** | `1.9.3.0.2` | 2026-12-17 | History | `1.9.3` | Fix bridge `File not found`, HTTP Keep-Alive pool, DNS SSRF cache, live TCP ping, redacted logs |
 | **MPC-BE Stream 1.9.3.0.1** | `1.9.3.0.1` | 2026-12-16 | History | `1.9.3` | Initial `stream-core` Rust daemon, MFC Stream UI, WinINet pipe bridge, zero-history privacy |
+
+---
+
+## MPC-PE 1.9.3.2.4 (Beta — Pink Edition)
+> Tag: `1.9.3.2.4-beta` · Date: `2026-12-19` · Channel: `beta` (`Pre-release`) · Asset: [MPC-PE-Portable-Setup.exe](install/MPC-PE-Portable-Setup.exe)
+
+**Installer (`packages/pe-installer-win/` — 100% Pure-Rust Windows Portable Installer)**  
+Retired legacy `apps/installer/setup_main.cpp` completely (`0` C++ lines left in `apps/installer/`) and replaced it with Crate #22 **`packages/pe-installer-win/`** (`cli.rs` `#![forbid(unsafe_code)]`, `win32.rs` Win32 Dark/Pink `#FF5CA8` Wizard UI + COM `IShellLinkW`, `FindResourceW(101, RT_RCDATA)` `.tar.xz` extraction via system `tar.exe`, `HKCU` `PATH` / `Open With` / `MPCBEShellExt64.dll` / `MpcVideoRenderer64.ax`, `--silent`, `--dir`, `--no-path`, `--shortcuts`, `--register`, `--fix-legacy-admin`, `--wait-pid`, `--relaunch`, `--uninstall` via `pe_installer::remove_managed_files` + `MoveFileExW` — **`0` `cmd.exe` invocations**). Updated `apps/installer/build-installer.ps1` to link `setup.res` directly into `cargo rustc --release -p pe-installer-win`.
+
+**AudioSwitcher & Rust FFI (`AudioSwitcher.cpp`, `packages/pe-ffi/` — Live PCM Audio DSP + `46` Exports)**  
+- Wired live Rust float PCM DSP (`pe_audio_dsp_new`, `pe_audio_dsp_set_eq_preset`, `pe_audio_dsp_set_night_mode`, `pe_audio_dsp_set_loudness`, `pe_audio_dsp_reset`, `pe_audio_dsp_process_f32`, `pe_audio_dsp_free`) inside `CAudioSwitcherFilter::Transform` (`IAudioSwitcherFilter::SetPeAudioDsp`) with zero-overhead bypass when `Flat` and disabled, plus automatic filter reset on `DeliverNewSegment`.
+- Added `pe_sub_clean_file_srt(in_path, out_path, strip_sdh, src_fps, dst_fps)` for atomic, symlink-safe SDH tag stripping and PAL `25fps <-> 23.976fps` NTSC subtitle resync; added `control_id` to `SearchHitWire`. Total `pe_ffi.dll` exports: **`46` `pe_*` C-ABI symbols**.
+
+**Player & StreamCore (`PPageMpcPe`, `PPageSheet`, `MainFrm`, `PlayerPlaylistBar`, `StreamClient`, `stream-core/src/main.rs`)**  
+- **Full `MPC-PE` Rebrand (`mpc-pe64.exe`, `MainFrm.cpp`, `mplayerc.rc`, `mplayerc.rc2`, `Version.h`, `Profile.cpp`, `MPCBEShellExt`, `StreamLogger.cpp`, `pe-installer-win`):** Renamed player executable to **`mpc-pe64.exe`**, live window title to **`MPC-PE x64 1.9.3.2.4`**, tray tooltip / dialogs / version metadata (`ProductName='MPC-PE (Pink Edition) x64'`, `CompanyName='MPC-PE (@code_ec)'`), Shell Extension menu (`Play with MPC-PE` / `Add to MPC-PE Playlist`), profile/registry paths (`Software\MPC-PE`, `Software\Clients\Media\MPC-PE`, `MPCPE.Media`), and rotated log file (`logs\mpc-pe.log`). Pure-Rust installer removes stale `mpc-be64.exe` automatically on upgrade.
+- **Dedicated `Options (O) → MPC-PE (Pink Edition)` Page (`IDD_PPAGEMPCPE`, `page_id = 26`):** Houses live persisted toggles for Theme (`Default Black` / `Pink Dark` / `Pink Light`), Audio EQ Preset (`Flat` / `Bass Boost` / `Vocal Clarity` / `Cinema` / `Night Dialogue`), Night-Mode DRC, EBU R128 Loudness Normalizer, Smart Auto-Profiles, Auto-Skip Intro/OP/ED Chapters, Loopback JSON-RPC IPC Server, and `Ctrl+O` Stream Settings shortcut.
+- **Exact Child-Control Focus in `Options (O)` Search (`PPageSheet.cpp`, `pe-search`):** Clicking or pressing Enter on an Options search result now activates page `26` (or `0..=25`) AND calls `SetFocus()` directly on the matched child control (`IDC_PE_PAGE_*`, `22141..=22157`).
+- **Expanded `Ctrl+K` Command Palette (`33` Actions, `pe-palette` & `MainFrm.cpp`):** Added live handlers for all Audio DSP presets & toggles, `Cinema Sharpen` HLSL shader, live adaptive stream quality switcher (`Auto` / `2160p` / `1080p` / `720p` / `480p` / `Audio Only` via `StreamClient::SetQualityMode` -> `POST /control/quality`), lossless A-B clip export (`pe_clipper_plan_json` + safe `CreateProcessW` `ffmpeg`), subtitle SDH clean & `25 <-> 23.976 fps` resync with live reload, natural episode playlist sort (`PlayerPlaylistBar::SortNaturalEpisodes` + context menu `M_SORTBYEPISODE`), and live loopback IPC server toggle.
+- **Live Automation & Telemetry (`MainFrm.cpp`, `stream-core/src/main.rs`):** Hooked `pe-profiles` Smart Auto-Profiles into `OnFilePostOpenMedia`, hooked `pe-chapters` into real `IDSMChapterBag` titles in `TIMER_STREAMPOSPOLLER`, wired live `IQualProp` renderer FPS & dropped-frame counters into `Shift+I` Stats Overlay, and added `ipc_server` mode to `stream-core.exe` (`127.0.0.1:0` loopback, `64`-hex CSPRNG token, constant-time auth, clean stdin `"stop"` exit).
+
+**Verification (`1.9.3.2.4-beta`)**  
+- **Rust Workspace (`22` Crates, `101` `.rs` Files, `30,699` Lines, `1,047,162` B — `8.01%` Non-`ExtLib` Rust / `1.21%` Full Repo):** `cargo fmt --check`, pure `cargo clippy --workspace --all-targets -- -D warnings` (`0` warnings), **`150` tests passed / `0` failed / `0` ignored**, `cargo audit` (`0` vulnerabilities across `116` deps), `cargo deny check` (`advisories ok, bans ok, licenses ok, sources ok`)  
+- **Security & Policy Audit:** `20/22` crates `#![forbid(unsafe_code)]` at crate root + `pe-installer-win/src/cli.rs` `#![forbid(unsafe_code)]`; `0` `//` or `/*` comments across all Rust files, new C++ files, and C++ diff lines; `0` `cmd.exe` calls in `pe-installer-win`; `apps/installer/setup_main.cpp` deleted; `0` `.pem`/`.key` files in repo; `dumpbin /EXPORTS pe_ffi.dll` verified **`46`** exported `pe_*` symbols  
+- **Release `instant_seek_benchmarks` (`multi_thread` Tokio):** **`3/3` PASS** (`0.14 s`, `0.15 s`, `0.14 s` — strict `< 5 ms` back-jump RAM seek & `< 15 ms` full `1.64 MiB` Cues peek on simulated `69.7 GB` MKV)  
+- **Offline Ed25519 Manifest Signing:** `dist/update-manifest.json` + `.sig` (`128`-char hex / `64` B) verified via `openssl pkeyutl -verify`: **`Signature Verified Successfully` (`EXIT=0`)**  
+- **Live Runtime Probes (`pe_ffi.dll`, `stream-core.exe`, `mpc-be64.exe`):**
+  - `pe_ffi.dll`: `VER=1.9.3.2.4`, `pe_search_options_json("pink")` -> `page_id=26, control_id=22141`, `pe_palette_filter_json("")` (`3,426` B), `pe_audio_dsp_process_f32` (`1024` stereo frames, `FINITE=True`, `RMS 0.1809 -> 0.3264`), `pe_sub_clean_file_srt` (stripped SDH + rescaled `25fps -> 23.976fps` to `00:00:10,427 --> 00:00:14,597`)  
+  - `stream-core.exe`: `parse_hls` (`ok=True`, `2` variants), `parse_dash` (`ok=True`, `120.0s`), `scan_links` (`ok=True`, `yt_dlp_available=True`, `yt-dlp 2026.12.12`), `check_update` (`ok=True`, `1.9.3.2.4`), live loopback `ipc_server` (rejected wrong token with `unauthorized`, answered valid 64-hex token `Ping` with `ok: true, version: "1.9.3.2.4"`, exited cleanly `CODE=0` on `"stop"`)  
+  - 3-Theme GUI smoke launch (`mpc-pe64.exe`): `DefaultBlack (Mode=0)`, `PinkDark (Mode=1)`, `PinkLight (Mode=2)` all passed `ALIVE=True, HWND_OK=True, EXIT=0, TITLE='MPC-PE x64 1.9.3.2.4'`, `ProductName='MPC-PE (Pink Edition) x64'`  
+  - Pure-Rust `MPC-PE-Portable-Setup.exe`: verified live `--silent --dir` (`EXIT=0`, extracts `mpc-pe64.exe` with `OLD_BE_EXE_EXISTS=False`):  
+    - `mpc-pe64.exe` (`34,802,688` B): `E89E57ABC3BD6E01E151A6EA320A252B33ADC824F6CA331DDCFB09E75DAAD998`  
+    - `MPCBEShellExt64.dll` (`187,904` B): `10AFC3FFC080D2BA80E03BB34AFE5039E6C5EF4CC5A36EA212799FE307E4AA54`  
+    - `stream-core.exe` (`2,385,920` B): `2C8926A9FD69C759EF7E1056FBE1146D30C341C0C5BF20146842DB7A49D3675C`  
+    - `pe_ffi.dll` (`710,144` B): `E25083C640C91E50EDF4367EE8C8FD7B7D49585A61C75A4E74821F0380766965`  
+    - `yt-dlp.exe` (`23,676,803` B, `2026.12.12`): `4ECF269CF8D492DF9A1E5C8B52658A2B531BB18CB7739045229707FA3D8C76B6`  
+    - `MpcVideoRenderer64.ax` (`1,128,960` B): `7D93EE392053F956EDACC5EC00E6A58B8424F9EA19B6F883A1CFED683AC8AA04`  
+    - `MPC-PE-Portable-Setup.exe` (`38,292,480` B): `735DA79EF7184893AA730D47F01D806F28531F47EB9930B8C95AA97B2653DEDE`
+
+---
+
+## MPC-PE 1.9.3.2.3 (Beta — Pink Edition)
+> Tag: `1.9.3.2.3-beta` · Date: `2026-12-19` · Channel: `beta` (`Pre-release`) · Asset: [MPC-PE-Portable-Setup.exe](install/MPC-PE-Portable-Setup.exe)
+
+**StreamCore (`packages/stream-core/` — Millisecond Hot-Start & Pre-Loaded RAM Seek)**  
+Pinned `8 MiB` container head + `4 MiB` tail (`Cues`/`moov`) into RAM on hot-start (`prefetch_pinned_chunks`, `HOT_START_PIN_WAIT = 2500 ms`), added `ReadRole::Probe` metadata-read epoch guard so DirectShow head/tail peeks (`bytes=52-`, `EOF-1.64 MiB`) never cancel active playback prefetch epochs, added `32–64 MiB` back-jump RAM cushion (`MAX_BACK_CUSHION_BYTES`), and switched loopback bridge chunk framing to progressive `64 KiB -> 256 KiB -> 1 MiB` delivery. Added live `/control/quality` adaptive HLS/DASH resolution switcher and removed unused `pe-subtitles` crate dependency. Verified `< 5 ms` `-10 MiB` RAM cushion seeks and `< 15 ms` full `1.64 MiB` Cues peeks on simulated `69.7 GB` MKV (`instant_seek_benchmarks`, `3/3` release runs passed in `0.30 s`).
+
+**8 New Safe-Rust Feature Crates (`packages/`, Now `21` Crates / `96` `.rs` Files / `953,001` B / `7.58%` Non-`ExtLib` Rust)**  
+- **`packages/pe-search/` (`#![forbid(unsafe_code)]`)**: Word-by-word & fuzzy Options (`O`) + `Ctrl+O` search index (`70` entries across `CPPageSheet` pages `0..=25` + `100`).
+- **`packages/pe-profiles/` (`#![forbid(unsafe_code)]`)**: Smart Auto-Profiles rule engine (`HDR`, `Anime`, `4K`, `Night Audio`) + 1-click HLSL video enhancer presets (`Off`, `Anime Crisp`, `Deband`, `Cinema Sharpen`).
+- **`packages/pe-audiotools/` (`eq.rs`, `dynamics.rs`)**: 10-band parametric EQ presets (`Flat`, `Cinema`, `Night Dialogue`, `Bass Boost`, `Vocal Clarity`), EBU R128 loudness normalizer, Night-Mode dialogue compressor, and stereo widener.
+- **`packages/pe-chapters/` (`#![forbid(unsafe_code)]`)**: Auto Intro / OP / ED / Recap / Credits / Sponsor chapter detector and bounded jump merger.
+- **`packages/pe-palette/` (`#![forbid(unsafe_code)]`)**: `Ctrl+K` Command Palette (`17` actions with fuzzy scoring) and `Shift+I` aligned 8-line Live Stats Overlay formatter.
+- **`packages/pe-library/` (`#![forbid(unsafe_code)]`)**: Privacy-safe local watch-history, scene bookmarks, and A-B loops (strictly refuses all `http://`/`https://`/signed stream URLs; atomic CSPRNG temp writes + symlink refusal).
+- **`packages/pe-clipper/` (`#![forbid(unsafe_code)]`)**: Lossless keyframe-aligned clip & snapshot argument planner (blocks `..`, leading `-`, NUL bytes, unsupported extensions, and symlink outputs).
+- **`packages/pe-ipc/` & `packages/pe-playlist/` (`#![forbid(unsafe_code)]`)**: Authenticated loopback-only JSON-RPC control protocol (64-hex CSPRNG token, constant-time compare, `16 KiB` cap) + natural `S01E01 -> S01E10` episode sorter & M3U8/PLS/XSPF parser.
+- **`packages/pe-ffi/` (`pe_ffi.dll`, `pe_ffi.h`)**: Expanded to **`38` panic-guarded C-ABI exports** wired live into `PPageSheet.cpp`, `MainFrm.cpp`, and `AboutDlg.cpp`.
+
+**Player UI, Themes, Fast Loopback & Cleanup (`PPageSheet`, `MainFrm`, `StreamDlg`, `DarkTheme`, `HTTPAsync`, `AppSettings`)**  
+- **Live `Options (O)` Word-by-Word Search (`PPageSheet.cpp`)**: Added DPI-scaled search box above the Options navigation tree powered live by `pe_ffi.dll::pe_search_options_json`, redirecting straight to matching `CPPageSheet` pages (`0..=25`) or launching `Ctrl+O` (`page_id == 100`) on Enter / double-click.
+- **`Ctrl+K` Command Palette & `Shift+I` Stats Overlay (`MainFrm.cpp`)**: Added modal `Ctrl+K` Command Palette executing all `17` actions live (themes, Night Mode / Bass Boost / Flat audio via `IAudioSwitcherFilter`, `Anime Crisp` / `Deband` / `Off` HLSL presets via `SetShaders()`, Skip Intro, local scene bookmarks via `pe_library_*`, `Ctrl+O`, `Options`, `Fullscreen`, `Check Updates`) and `Shift+I` Live Stats OSD via `pe_palette_format_stats_json`.
+- **3 Crisp High-Contrast Themes (`AppSettings.cpp`, `StreamDlg.cpp`, `DarkTheme.cpp`, `PlayerSeekBar.cpp`, `PlayerFlyBar.cpp`)**: Restored `Default Black` (`PeThemeMode = 0`) to exact stock MPC-BE (`bDarkDialogs = false` + startup guard preventing legacy white-on-white strips), refined `Pink Dark` (`#1D171B` / `#271F24` / `#F5EBF1` + `#FF5CA8` + `#FF94C8` `SysLink` custom draw), and added `Pink Light` (`#FFF8FB` / `#FFFFFF` / `#1E181D` + soft pink SeekBar gradient) with clean `DarkTheme::RefreshDialog` round-tripping.
+- **Fast Loopback & Zero-Freeze Seek (`DSUtil/HTTPAsync.cpp`, `AppSettings.cpp`)**: Raised WinINet `MAX_CONNS_PER_SERVER` & `MAX_CONNS_PER_1_0_SERVER` to `32` and tuned `nStreamSeekCoalesceMs` default to `160 ms`.
+- **Clutter Removal & Polish (`mplayerc.rc`, `StreamDlg.cpp`)**: Removed unused `Dual Subs`, `Sub Web`, and `Cast/TV` UI & CLI modes; removed dead `OnBnClickedSeekKeyframeToggle()`; escaped all single `&` labels to `&&`; synced bottom bar `[Stop Stream] [Browse...] [Options (O)] [Updates] [Play] [Cancel]`.
+
+**Verification (`1.9.3.2.3-beta`)**  
+- `cargo fmt --check`, pure `cargo clippy --workspace --all-targets -- -D warnings` (`0` warnings, `-A` exceptions removed from `scripts/build-all.ps1`), **`147` tests passed / `0` failed / `0` ignored** across **21** crates, `cargo audit` (`0` vulnerabilities across `115` deps), `cargo deny check` (`advisories ok, bans ok, licenses ok, sources ok`)  
+- `#![forbid(unsafe_code)]` verified on **20/20** non-FFI crates; `0` `//` or `/*` comments in Rust & added C++ lines; `0` `.pem`/`.key` files in repo; `dumpbin /EXPORTS pe_ffi.dll` verified **`38`** exported `pe_*` symbols  
+- Release `instant_seek_benchmarks`: **`3/3` PASS** (`0.30 s` each, `< 5 ms` back-jump RAM seek, `< 15 ms` full `1.64 MiB` Cues peek on simulated `69.7 GB` MKV)  
+- Offline Ed25519 manifest signature verified via `openssl pkeyutl -verify`: **`Signature Verified Successfully` (`EXIT=0`)**  
+- Installed `yt-dlp.exe`: **`2026.12.12`**; live CLI checks passed (`parse_hls`, `parse_dash`, `scan_links` with `yt_dlp_available: true`, `check_update`); live `pe_ffi.dll` C-ABI probe passed (`1.9.3.2.3`, `0xFF5CA8`)  
+- 3-Theme GUI smoke launch on `C:\Users\VIPIN\Desktop\D\MPC-PE\MPC-PE-beta\mpc-be64.exe`: `DefaultBlack (Mode=0)`, `PinkDark (Mode=1)`, and `PinkLight (Mode=2)` all launched, created main window (`HWND_OK=True`), and exited cleanly (`EXIT=0`)  
+- Force-updated & SHA-256 matched (`6/6` core binaries) across `dist\windows-x64\`, **`C:\Users\VIPIN\Desktop\D\MPC-PE\MPC-PE-beta\`** (registered via `--register`), and **`C:\Users\VIPIN\Desktop\D\MPC-BE-SC\`**:  
+  - `mpc-be64.exe`: `57210CE95DC7F3FCEA4D5F2A606F23C7C0343D9FF75DBF0033C1CB12A23D5428`  
+  - `MPCBEShellExt64.dll`: `B43D4397E3450AC67159C1E1913E5C5DE9E341FB03C25FC09A10BFB64B6533FC`  
+  - `stream-core.exe`: `4DB38AF34155DD7A1B7A95064D95F4BCE0EA61D4835C06B428E85786A91AF49E`  
+  - `pe_ffi.dll`: `F668E9261469CF1D8E54B1EF385A4FACB987BABFFD565A901E8E054DF6E1D108`  
+  - `yt-dlp.exe` (`2026.12.12`): `4ECF269CF8D492DF9A1E5C8B52658A2B531BB18CB7739045229707FA3D8C76B6`  
+  - `MpcVideoRenderer64.ax`: `7D93EE392053F956EDACC5EC00E6A58B8424F9EA19B6F883A1CFED683AC8AA04`  
+  - `MPC-PE-Portable-Setup.exe` (`38,326,784` B): `A32AD5039D0752B20CAD82E6C3F7CC7BC3AABA68594F31F1D64DCBCB9CAF6B6E`
 
 ---
 

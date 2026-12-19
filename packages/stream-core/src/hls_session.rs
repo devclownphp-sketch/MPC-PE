@@ -14,7 +14,12 @@ use hyper::service::service_fn;
 use hyper::{Request, Response};
 use hyper_util::rt::TokioIo;
 use pe_hls::dash::{DashManifest, expand_segment_template, parse_dash_mpd, pick_best_dash_video};
-use pe_hls::{HlsPlaylist, HlsVariant, MediaPlaylist, parse_hls, pick_best_variant};
+use pe_hls::{
+    HlsPlaylist, HlsVariant, MediaPlaylist, QualityPreference, parse_hls, pick_best_variant,
+    pick_variant_by_preference,
+};
+use pe_types::HdrMetadataKind;
+use serde::Serialize;
 use tokio::net::TcpListener;
 use tokio::sync::{Semaphore, mpsc, watch};
 use url::Url;
@@ -106,6 +111,7 @@ struct AdaptiveState {
     initial_dash: Option<DashManifest>,
     is_fmp4: bool,
     max_rx_bps: Arc<AtomicU64>,
+    target_max_height: Arc<AtomicU64>,
     buffered_bytes: Arc<AtomicU64>,
     cancelled: Arc<AtomicBool>,
     stream_token: String,
@@ -280,6 +286,7 @@ impl AdaptiveBridge {
             initial_dash,
             is_fmp4,
             max_rx_bps: Arc::new(AtomicU64::new(cfg.max_rx_bytes_per_sec)),
+            target_max_height: Arc::new(AtomicU64::new(0)),
             buffered_bytes: Arc::new(AtomicU64::new(0)),
             cancelled: Arc::new(AtomicBool::new(false)),
             stream_token,
@@ -430,6 +437,42 @@ async fn handle_req(
         }
         return text_resp(StatusCode::BAD_REQUEST, "invalid bps");
     }
+    if path == "/control/qualities" && *req.method() == Method::GET {
+        if !valid_control_token(&state, req.headers()) {
+            return text_resp(StatusCode::UNAUTHORIZED, "unauthorized");
+        }
+        let current_raw = state.target_max_height.load(Ordering::Relaxed);
+        let variants = state
+            .master_variants
+            .iter()
+            .map(|v| QualityVariantInfo {
+                width: v.resolution.map(|r| r.width),
+                height: v.resolution.map(|r| r.height),
+                bandwidth: v.bandwidth,
+                video_range: hdr_kind_label(v.video_range),
+            })
+            .collect();
+        let payload = QualitiesResponse {
+            mode: quality_mode_label(current_raw),
+            variants,
+        };
+        let json = serde_json::to_vec(&payload).unwrap_or_default();
+        return Response::builder()
+            .status(StatusCode::OK)
+            .header(http::header::CONTENT_TYPE, "application/json")
+            .body(full_adaptive(json))
+            .unwrap();
+    }
+    if path == "/control/quality" && *req.method() == Method::POST {
+        if !valid_control_token(&state, req.headers()) {
+            return text_resp(StatusCode::UNAUTHORIZED, "unauthorized");
+        }
+        if let Some(code) = parse_quality_mode_query(req.uri().query()) {
+            state.target_max_height.store(code, Ordering::Relaxed);
+            return text_resp(StatusCode::OK, "ok");
+        }
+        return text_resp(StatusCode::BAD_REQUEST, "invalid quality mode");
+    }
     if path == "/control/stop" && *req.method() == Method::POST {
         if !valid_control_token(&state, req.headers()) {
             return text_resp(StatusCode::UNAUTHORIZED, "unauthorized");
@@ -486,11 +529,17 @@ async fn feed_hls(
     let mut seen_seqs: HashSet<u64> = HashSet::new();
     let mut init_sent = false;
     let mut throughput_bps_ema: f64 = 0.0;
-    let mut first_media = state.initial_media.clone();
+    let mut last_target_quality = state.target_max_height.load(Ordering::Relaxed);
+    let mut first_media = if last_target_quality == 0 {
+        state.initial_media.clone()
+    } else {
+        None
+    };
 
     let mut active_variant_url = if !state.master_variants.is_empty() {
-        pick_best_variant(
+        pick_variant_by_preference(
             &state.master_variants,
+            decode_quality_pref(last_target_quality),
             max_bps_opt(state.max_rx_bps.load(Ordering::Relaxed)),
         )
         .and_then(|v| validate_url(&v.url).ok())
@@ -507,14 +556,25 @@ async fn feed_hls(
         let media = if let Some(cached) = first_media.take() {
             cached
         } else {
-            if !state.is_fmp4 && state.master_variants.len() > 1 && throughput_bps_ema > 0.0 {
-                let cap = max_bps_opt(state.max_rx_bps.load(Ordering::Relaxed))
-                    .map(|u| u.min((throughput_bps_ema * 0.85) as u64))
-                    .unwrap_or((throughput_bps_ema * 0.85) as u64);
-                if let Some(best) = pick_best_variant(&state.master_variants, Some(cap)) {
-                    if let Ok(u) = validate_url(&best.url) {
+            if !state.is_fmp4 && state.master_variants.len() > 1 {
+                let current_target = state.target_max_height.load(Ordering::Relaxed);
+                let quality_changed = current_target != last_target_quality;
+                if quality_changed || throughput_bps_ema > 0.0 {
+                    let pref = decode_quality_pref(current_target);
+                    let user_cap = max_bps_opt(state.max_rx_bps.load(Ordering::Relaxed));
+                    let cap = if pref == QualityPreference::Auto && throughput_bps_ema > 0.0 {
+                        let ema_cap = (throughput_bps_ema * 0.85) as u64;
+                        Some(user_cap.map(|u| u.min(ema_cap)).unwrap_or(ema_cap))
+                    } else {
+                        user_cap
+                    };
+                    if let Some(best) =
+                        pick_variant_by_preference(&state.master_variants, pref, cap)
+                        && let Ok(u) = validate_url(&best.url)
+                    {
                         active_variant_url = u;
                     }
+                    last_target_quality = current_target;
                 }
             }
             let Ok((m_url, m_bytes, _)) = fetch_bytes_capped(
@@ -537,26 +597,24 @@ async fn feed_hls(
         };
 
         if !init_sent {
-            if let Some(ref init_raw) = media.init_map_url {
-                if let Ok(init_url) = validate_url(init_raw) {
-                    if let Ok((_, init_bytes, _)) = fetch_bytes_capped(
-                        &state.transport,
-                        &init_url,
-                        &state.headers,
-                        None,
-                        MAX_ADAPTIVE_SEGMENT_BYTES,
-                        &state.metrics,
-                    )
-                    .await
-                    {
-                        let len = init_bytes.len() as u64;
-                        state.buffered_bytes.fetch_add(len, Ordering::Relaxed);
-                        if tx.send(Ok(Frame::data(init_bytes))).await.is_err() {
-                            break;
-                        }
-                        state.metrics.add_tx(len);
-                    }
+            if let Some(ref init_raw) = media.init_map_url
+                && let Ok(init_url) = validate_url(init_raw)
+                && let Ok((_, init_bytes, _)) = fetch_bytes_capped(
+                    &state.transport,
+                    &init_url,
+                    &state.headers,
+                    None,
+                    MAX_ADAPTIVE_SEGMENT_BYTES,
+                    &state.metrics,
+                )
+                .await
+            {
+                let len = init_bytes.len() as u64;
+                state.buffered_bytes.fetch_add(len, Ordering::Relaxed);
+                if tx.send(Ok(Frame::data(init_bytes))).await.is_err() {
+                    break;
                 }
+                state.metrics.add_tx(len);
             }
             init_sent = true;
         }
@@ -630,26 +688,24 @@ async fn feed_dash(
         return;
     };
 
-    if let Some(ref init_raw) = rep.initialization_url {
-        if let Ok(init_url) = validate_url(init_raw) {
-            if let Ok((_, init_bytes, _)) = fetch_bytes_capped(
-                &state.transport,
-                &init_url,
-                &state.headers,
-                None,
-                MAX_ADAPTIVE_SEGMENT_BYTES,
-                &state.metrics,
-            )
-            .await
-            {
-                let len = init_bytes.len() as u64;
-                state.buffered_bytes.fetch_add(len, Ordering::Relaxed);
-                if tx.send(Ok(Frame::data(init_bytes))).await.is_err() {
-                    return;
-                }
-                state.metrics.add_tx(len);
-            }
+    if let Some(ref init_raw) = rep.initialization_url
+        && let Ok(init_url) = validate_url(init_raw)
+        && let Ok((_, init_bytes, _)) = fetch_bytes_capped(
+            &state.transport,
+            &init_url,
+            &state.headers,
+            None,
+            MAX_ADAPTIVE_SEGMENT_BYTES,
+            &state.metrics,
+        )
+        .await
+    {
+        let len = init_bytes.len() as u64;
+        state.buffered_bytes.fetch_add(len, Ordering::Relaxed);
+        if tx.send(Ok(Frame::data(init_bytes))).await.is_err() {
+            return;
         }
+        state.metrics.add_tx(len);
     }
 
     let Some(ref tmpl) = rep.media_template else {
@@ -785,6 +841,69 @@ fn valid_control_token(state: &AdaptiveState, headers: &HeaderMap) -> bool {
         diff |= x ^ y;
     }
     diff == 0
+}
+
+#[derive(Serialize)]
+struct QualityVariantInfo {
+    width: Option<u32>,
+    height: Option<u32>,
+    bandwidth: u64,
+    video_range: &'static str,
+}
+
+#[derive(Serialize)]
+struct QualitiesResponse {
+    mode: String,
+    variants: Vec<QualityVariantInfo>,
+}
+
+fn hdr_kind_label(kind: HdrMetadataKind) -> &'static str {
+    match kind {
+        HdrMetadataKind::Sdr => "sdr",
+        HdrMetadataKind::Hdr10 => "hdr10",
+        HdrMetadataKind::Hdr10Plus => "hdr10_plus",
+        HdrMetadataKind::Hlg => "hlg",
+        HdrMetadataKind::DolbyVision => "dolby_vision",
+    }
+}
+
+fn decode_quality_pref(raw: u64) -> QualityPreference {
+    match raw {
+        1 => QualityPreference::AudioOnly,
+        144.. => QualityPreference::MaxHeight(u32::try_from(raw).unwrap_or(u32::MAX)),
+        _ => QualityPreference::Auto,
+    }
+}
+
+fn quality_mode_label(raw: u64) -> String {
+    match raw {
+        1 => "audio".to_string(),
+        144.. => raw.to_string(),
+        _ => "auto".to_string(),
+    }
+}
+
+fn parse_quality_mode_query(query: Option<&str>) -> Option<u64> {
+    let q = query?;
+    let mut found = None;
+    for pair in q.split('&') {
+        if let Some(val) = pair.strip_prefix("mode=") {
+            if found.is_some() {
+                return None;
+            }
+            let code = match val {
+                "auto" => 0,
+                "2160" => 2160,
+                "1080" => 1080,
+                "720" => 720,
+                "480" => 480,
+                "audio" => 1,
+                _ => return None,
+            };
+            found = Some(code);
+        }
+    }
+    found
 }
 
 fn parse_bps_query(query: Option<&str>) -> Option<u64> {

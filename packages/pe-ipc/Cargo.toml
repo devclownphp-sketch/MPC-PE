@@ -1,0 +1,15 @@
+[package]
+name = "pe-ipc"
+version = "0.1.0"
+edition = "2024"
+license = "GPL-3.0-only"
+description = "Authenticated localhost JSON-RPC control protocol for MPC-PE (Pink Edition)"
+
+[lib]
+name = "pe_ipc"
+path = "src/lib.rs"
+
+[dependencies]
+getrandom = "0.3"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"

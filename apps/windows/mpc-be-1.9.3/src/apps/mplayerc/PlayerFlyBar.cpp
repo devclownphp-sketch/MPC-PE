@@ -289,8 +289,8 @@ void CFlyBar::DrawTelemetry(CDC *pDC, int width, int height)
 		}
 
 		const int peMode = AfxGetAppSettings().nPeThemeMode;
-		const COLORREF clrTop = (peMode == 1) ? RGB(255, 128, 190) : (peMode == 2 ? RGB(195, 225, 255) : RGB(110, 235, 130));
-		const COLORREF clrBot = (peMode == 1) ? RGB(255, 224, 240) : RGB(185, 215, 240);
+		const COLORREF clrTop = (peMode == 1) ? RGB(255, 128, 190) : (peMode == 2 ? RGB(255, 112, 180) : RGB(110, 235, 130));
+		const COLORREF clrBot = (peMode == 1) ? RGB(255, 224, 240) : (peMode == 2 ? RGB(245, 245, 248) : RGB(185, 215, 240));
 		if (!topText.IsEmpty() && botText.IsEmpty()) {
 			pDC->SetTextColor(clrTop);
 			pDC->DrawTextW(topText, CRect(6, 2, textRight, height - 2), DT_RIGHT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
@@ -312,10 +312,13 @@ void CFlyBar::DrawTelemetry(CDC *pDC, int width, int height)
 		if (showUl)   appendPart(botText, L"UL 0K");
 		if (showBuf)  appendPart(botText, L"Buf 0M");
 
-		pDC->SetTextColor(RGB(255, 128, 190));
+		const int peMode = AfxGetAppSettings().nPeThemeMode;
+		const COLORREF clrIdleTop = (peMode == 2) ? RGB(255, 112, 180) : RGB(255, 128, 190);
+		const COLORREF clrIdleBot = (peMode == 2) ? RGB(245, 245, 248) : RGB(196, 196, 206);
+		pDC->SetTextColor(clrIdleTop);
 		pDC->DrawTextW(topText, rcTop, DT_RIGHT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
 
-		pDC->SetTextColor(RGB(130, 130, 130));
+		pDC->SetTextColor(clrIdleBot);
 		pDC->DrawTextW(botText, rcBot, DT_RIGHT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
 	}
 

@@ -97,12 +97,12 @@ pub fn is_newer_version(current: &str, candidate: &str) -> bool {
 }
 
 pub fn is_allowed_update_url(url: &Url, allow_local: bool) -> bool {
-    if allow_local && (url.scheme() == "http" || url.scheme() == "https") {
-        if let Some(host) = url.host_str() {
-            if host == "127.0.0.1" || host.eq_ignore_ascii_case("localhost") {
-                return true;
-            }
-        }
+    if allow_local
+        && (url.scheme() == "http" || url.scheme() == "https")
+        && let Some(host) = url.host_str()
+        && (host == "127.0.0.1" || host.eq_ignore_ascii_case("localhost"))
+    {
+        return true;
     }
     if url.scheme() != "https" {
         return false;
@@ -327,19 +327,19 @@ pub async fn check_update(
             installer_name = Some(name.to_string());
             installer_url = Some(dl.to_string());
             installer_size = asset.get("size").and_then(|v| v.as_u64());
-            if let Some(d) = asset.get("digest").and_then(|v| v.as_str()) {
-                if let Some(hex) = d.strip_prefix("sha256:") {
-                    installer_sha256 = Some(hex.to_ascii_lowercase());
-                }
+            if let Some(d) = asset.get("digest").and_then(|v| v.as_str())
+                && let Some(hex) = d.strip_prefix("sha256:")
+            {
+                installer_sha256 = Some(hex.to_ascii_lowercase());
             }
         } else if name == LEGACY_INSTALLER_ASSET_NAME && installer_url.is_none() && !dl.is_empty() {
             installer_name = Some(name.to_string());
             installer_url = Some(dl.to_string());
             installer_size = asset.get("size").and_then(|v| v.as_u64());
-            if let Some(d) = asset.get("digest").and_then(|v| v.as_str()) {
-                if let Some(hex) = d.strip_prefix("sha256:") {
-                    installer_sha256 = Some(hex.to_ascii_lowercase());
-                }
+            if let Some(d) = asset.get("digest").and_then(|v| v.as_str())
+                && let Some(hex) = d.strip_prefix("sha256:")
+            {
+                installer_sha256 = Some(hex.to_ascii_lowercase());
             }
         } else if name == MANIFEST_ASSET_NAME && !dl.is_empty() {
             manifest_url = Some(dl.to_string());
@@ -462,10 +462,10 @@ pub async fn download_verified_update(
     if !is_allowed_update_url(&url, allow_local) {
         return Err("refusing to download update from untrusted host".to_string());
     }
-    if let Some(sz) = expected_size {
-        if sz == 0 || sz > MAX_UPDATE_ASSET_BYTES {
-            return Err("unexpected update file size".to_string());
-        }
+    if let Some(sz) = expected_size
+        && (sz == 0 || sz > MAX_UPDATE_ASSET_BYTES)
+    {
+        return Err("unexpected update file size".to_string());
     }
 
     let transport = HttpTransport::new(UrlPolicy {
@@ -509,10 +509,10 @@ pub async fn download_verified_update(
     {
         return Err("refusing update destination containing '..'".to_string());
     }
-    if let Ok(meta) = std::fs::symlink_metadata(dest_path) {
-        if meta.file_type().is_symlink() || !meta.is_file() {
-            return Err("refusing to overwrite symlink or non-file update destination".to_string());
-        }
+    if let Ok(meta) = std::fs::symlink_metadata(dest_path)
+        && (meta.file_type().is_symlink() || !meta.is_file())
+    {
+        return Err("refusing to overwrite symlink or non-file update destination".to_string());
     }
     if let Some(want_sha) = expected_sha256 {
         let clean_want = want_sha.trim();
@@ -520,11 +520,11 @@ pub async fn download_verified_update(
             return Err("invalid expected SHA-256 digest format".to_string());
         }
     }
-    if let Some(parent) = dest_path.parent() {
-        if !parent.as_os_str().is_empty() {
-            std::fs::create_dir_all(parent)
-                .map_err(|e| format!("failed to create temp folder: {e}"))?;
-        }
+    if let Some(parent) = dest_path.parent()
+        && !parent.as_os_str().is_empty()
+    {
+        std::fs::create_dir_all(parent)
+            .map_err(|e| format!("failed to create temp folder: {e}"))?;
     }
     let mut nonce = [0u8; 8];
     getrandom::fill(&mut nonce).map_err(|e| format!("failed generating temp nonce: {e}"))?;
@@ -537,10 +537,10 @@ pub async fn download_verified_update(
         hex_encode(&nonce)
     );
     let tmp_path = dest_path.with_file_name(part_name);
-    if let Ok(meta) = std::fs::symlink_metadata(&tmp_path) {
-        if meta.file_type().is_symlink() {
-            return Err("refusing to write through symlink staging file".to_string());
-        }
+    if let Ok(meta) = std::fs::symlink_metadata(&tmp_path)
+        && meta.file_type().is_symlink()
+    {
+        return Err("refusing to write through symlink staging file".to_string());
     }
     let mut file = std::fs::File::create(&tmp_path)
         .map_err(|e| format!("failed to create download file: {e}"))?;
@@ -578,13 +578,13 @@ pub async fn download_verified_update(
     }
     drop(file);
 
-    if let Some(sz) = expected_size {
-        if written != sz {
-            let _ = std::fs::remove_file(&tmp_path);
-            return Err(format!(
-                "update size mismatch (expected {sz} bytes, got {written} bytes)"
-            ));
-        }
+    if let Some(sz) = expected_size
+        && written != sz
+    {
+        let _ = std::fs::remove_file(&tmp_path);
+        return Err(format!(
+            "update size mismatch (expected {sz} bytes, got {written} bytes)"
+        ));
     }
 
     let got_sha = hex_encode(hasher.finish().as_ref());

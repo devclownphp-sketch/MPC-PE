@@ -122,6 +122,7 @@ public:
 
 	bool PollStatus(StreamMetricsInfo& outMetrics, StreamMetadataInfo* outMeta = nullptr);
 	bool SetBandwidthLimit(ULONGLONG bytesPerSec);
+	bool SetQualityMode(const CStringW& mode);
 	void StopSession();
 	bool IsRunning() const;
 	bool IsBridgeUrl(const CStringW& url) const;

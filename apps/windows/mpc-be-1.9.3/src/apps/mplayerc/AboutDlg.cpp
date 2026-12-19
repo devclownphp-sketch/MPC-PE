@@ -54,7 +54,7 @@ BOOL CAboutDlg::OnInitDialog()
 #endif
 
 	m_strVersionNumber.Append(MPC_VERSION_WSTR);
-	m_strVersionNumber.Append(L".1.9");
+	m_strVersionNumber.Append(L".2.4");
 	{
 		const CStringW ffiPath = GetProgramDir() + L"pe_ffi.dll";
 		if (HMODULE hPeFfi = ::LoadLibraryExW(ffiPath, nullptr, LOAD_WITH_ALTERED_SEARCH_PATH)) {
@@ -155,7 +155,7 @@ void CAboutDlg::OnHomepage(NMHDR *pNMHDR, LRESULT *pResult)
 
 void CAboutDlg::OnGitHub(NMHDR *pNMHDR, LRESULT *pResult)
 {
-	ShellExecuteW(m_hWnd, L"open", L"https://github.com/Aleksoid1978/MPC-BE", nullptr, nullptr, SW_SHOWDEFAULT);
+	ShellExecuteW(m_hWnd, L"open", L"https://github.com/devclownphp-sketch/MPC-PE", nullptr, nullptr, SW_SHOWDEFAULT);
 
 	*pResult = 0;
 }

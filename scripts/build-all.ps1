@@ -19,7 +19,7 @@ $vsDev = @(
 ) | Where-Object { Test-Path $_ } | Select-Object -First 1
 
 if (-not $vsDev) { throw "VsDevCmd.bat not found" }
-cmd /c "`"$vsDev`" -arch=amd64 -no_logo && cd /d `"$completeRoot`" && cargo +stable-x86_64-pc-windows-msvc fmt --check && cargo +stable-x86_64-pc-windows-msvc clippy --workspace --all-targets -- -D warnings -A clippy::collapsible_if && cargo +stable-x86_64-pc-windows-msvc test --workspace && cargo +stable-x86_64-pc-windows-msvc audit && cargo +stable-x86_64-pc-windows-msvc deny check"
+cmd /c "`"$vsDev`" -arch=amd64 -no_logo && cd /d `"$completeRoot`" && cargo +stable-x86_64-pc-windows-msvc fmt --check && cargo +stable-x86_64-pc-windows-msvc clippy --workspace --all-targets -- -D warnings && cargo +stable-x86_64-pc-windows-msvc test --workspace && cargo +stable-x86_64-pc-windows-msvc audit && cargo +stable-x86_64-pc-windows-msvc deny check"
 if ($LASTEXITCODE -ne 0) { throw "Rust test/security gate failed ($LASTEXITCODE)" }
 
 Write-Output "`n[Stage 2/3] Building Windows x64 Player + Packaging..."

@@ -18,10 +18,10 @@ fn is_safe_json_path(path: &Path) -> bool {
         Some(ext) if ext.eq_ignore_ascii_case("json") => {}
         _ => return false,
     }
-    if let Ok(meta) = std::fs::symlink_metadata(path) {
-        if meta.file_type().is_symlink() || !meta.is_file() {
-            return false;
-        }
+    if let Ok(meta) = std::fs::symlink_metadata(path)
+        && (meta.file_type().is_symlink() || !meta.is_file())
+    {
+        return false;
     }
     true
 }
@@ -117,17 +117,17 @@ impl PeSettings {
         let normalized = self.clone().clamped();
         let bytes = serde_json::to_vec_pretty(&normalized)
             .map_err(|e| format!("failed to serialize settings: {e}"))?;
-        if let Some(parent) = path.parent() {
-            if !parent.as_os_str().is_empty() {
-                std::fs::create_dir_all(parent)
-                    .map_err(|e| format!("failed to create settings directory: {e}"))?;
-            }
+        if let Some(parent) = path.parent()
+            && !parent.as_os_str().is_empty()
+        {
+            std::fs::create_dir_all(parent)
+                .map_err(|e| format!("failed to create settings directory: {e}"))?;
         }
         let tmp_path = path.with_extension("json.tmp");
-        if let Ok(meta) = std::fs::symlink_metadata(&tmp_path) {
-            if meta.file_type().is_symlink() || !meta.is_file() {
-                return Err("refusing to write through symlink temp file".to_string());
-            }
+        if let Ok(meta) = std::fs::symlink_metadata(&tmp_path)
+            && (meta.file_type().is_symlink() || !meta.is_file())
+        {
+            return Err("refusing to write through symlink temp file".to_string());
         }
         std::fs::write(&tmp_path, &bytes)
             .map_err(|e| format!("failed to write temporary settings file: {e}"))?;

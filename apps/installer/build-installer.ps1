@@ -6,8 +6,8 @@ $portableDist = Join-Path $completeRoot "dist\MPC-PE-Portable-Setup.exe"
 $portableInstall = Join-Path $installDir "MPC-PE-Portable-Setup.exe"
 $buildTmp = Join-Path $PSScriptRoot "_build"
 
-if (-not (Test-Path "$distWin\mpc-be64.exe")) {
-    throw "Windows dist payload missing at $distWin\mpc-be64.exe"
+if (-not (Test-Path "$distWin\mpc-pe64.exe")) {
+    throw "Windows dist payload missing at $distWin\mpc-pe64.exe"
 }
 if (-not (Test-Path "$distWin\stream-core.exe")) {
     throw "stream-core.exe missing at $distWin\stream-core.exe"
@@ -66,10 +66,12 @@ $rcCmd = "`"$vsDev`" -arch=amd64 -no_logo && rc.exe /nologo /fo `"$resFile`" `"$
 cmd /c $rcCmd
 if ($LASTEXITCODE -ne 0) { throw "Resource compilation failed." }
 
-$libs = "user32.lib gdi32.lib comctl32.lib shell32.lib ole32.lib uuid.lib advapi32.lib shlwapi.lib"
-$portableCmd = "`"$vsDev`" -arch=amd64 -no_logo && cl.exe /nologo /std:c++20 /EHsc /O2 /DUNICODE /D_UNICODE /DPORTABLE_MODE=1 `"$PSScriptRoot\setup_main.cpp`" `"$resFile`" /Fe:`"$portableDist`" /Fo:`"$buildTmp\\p_`" /link /SUBSYSTEM:WINDOWS $libs"
-cmd /c $portableCmd
-if ($LASTEXITCODE -ne 0) { throw "Failed to compile MPC-PE-Portable-Setup.exe" }
+$rustCmd = "`"$vsDev`" -arch=amd64 -no_logo && cd /d `"$completeRoot`" && cargo +stable-x86_64-pc-windows-msvc rustc --release -p pe-installer-win --bin pe-installer-win -- -C `"link-arg=$resFile`""
+cmd /c $rustCmd
+if ($LASTEXITCODE -ne 0) { throw "Failed to compile Pure-Rust MPC-PE-Portable-Setup.exe" }
 
+$builtExe = Join-Path $completeRoot "target\release\pe-installer-win.exe"
+if (-not (Test-Path $builtExe)) { throw "Built Rust installer missing at $builtExe" }
+Copy-Item $builtExe $portableDist -Force
 Copy-Item $portableDist $portableInstall -Force
 Write-Output "PORTABLE_SETUP_READY=$portableInstall ($((Get-Item $portableInstall).Length) bytes)"

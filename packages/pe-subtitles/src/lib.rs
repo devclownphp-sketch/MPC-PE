@@ -1,11 +1,15 @@
 #![forbid(unsafe_code)]
 
 pub mod ass;
+pub mod cleaner;
 pub mod cue;
 pub mod encoding;
 pub mod srt;
 pub mod webvtt;
 
+pub use cleaner::{
+    clean_track_sdh, export_srt, rescale_track_fps, shift_track_ms, strip_sdh_annotations,
+};
 pub use cue::{SubtitleCue, SubtitleFormat, SubtitleTrack, strip_markup_tags};
 pub use encoding::{decode_subtitle_bytes, normalize_newlines};
 

@@ -1552,7 +1552,8 @@ namespace DarkTheme
 					? (::SendMessageW(h, LB_GETSEL, i, 0) > 0)
 					: (i == curSel);
 				if (sel) {
-					HBRUSH hi = ::CreateSolidBrush(::GetSysColor(COLOR_HIGHLIGHT));
+					const COLORREF selBg = (AfxGetAppSettings().nPeThemeMode == 1) ? RGB(155, 44, 102) : ::GetSysColor(COLOR_HIGHLIGHT);
+					HBRUSH hi = ::CreateSolidBrush(selBg);
 					::FillRect(mem, &rcItem, hi);
 					::DeleteObject(hi);
 				}
@@ -1560,8 +1561,9 @@ namespace DarkTheme
 				if (len > 0 && len < _countof(text)) {
 					text[0] = L'\0';
 					if (::SendMessageW(h, LB_GETTEXT, i, reinterpret_cast<LPARAM>(text)) != LB_ERR) {
+						const COLORREF selFg = (AfxGetAppSettings().nPeThemeMode == 1) ? RGB(255, 245, 250) : ::GetSysColor(COLOR_HIGHLIGHTTEXT);
 						::SetTextColor(mem, disabled ? RGB(110, 115, 120)
-							: sel ? ::GetSysColor(COLOR_HIGHLIGHTTEXT) : TextColor());
+							: sel ? selFg : TextColor());
 						RECT rcText = rcItem;
 						rcText.left += pad - scrollX;
 						rcText.right -= pad;
@@ -2034,17 +2036,30 @@ namespace DarkTheme
 	// dialog tints in real time to match the player. The TEXT colour is deliberately FIXED (not
 	// run through ThemeRGB) so it stays readable wherever the sliders are, instead of being
 	// driven to black when a channel is lowered.
-	COLORREF FaceColor()       { return DialogThemeRGB(22, 27, 32); }
-	COLORREF TextColor()       { return RGB(190, 195, 200); }
-	// Sunken interiors (edits, list boxes, the combo field, the slider groove) sit a little darker than
-	// the background - or lighter, if the theme is so dark there is no room to go down.
-	COLORREF CtrlBackColor()   { return Shade(FaceColor(), -12); }
-	// The shared outline for every control: edits, drop-downs, spins, colour wells, group boxes, tabs,
-	// list/tree borders, header separators and the slider channel. Offset from the background rather
-	// than tinted, so the outline survives a theme colour set to (or near) black, where a tinted one
-	// collapsed onto the background and every boundary in the dialog disappeared. A little stronger
-	// than the old value, since low contrast was the complaint that prompted this.
-	COLORREF CtrlBorderColor() { return Shade(FaceColor(), 22); }
+	COLORREF FaceColor() {
+		if (AfxGetAppSettings().nPeThemeMode == 1) {
+			return RGB(29, 23, 27);
+		}
+		return DialogThemeRGB(22, 27, 32);
+	}
+	COLORREF TextColor() {
+		if (AfxGetAppSettings().nPeThemeMode == 1) {
+			return RGB(245, 235, 241);
+		}
+		return RGB(190, 195, 200);
+	}
+	COLORREF CtrlBackColor() {
+		if (AfxGetAppSettings().nPeThemeMode == 1) {
+			return RGB(39, 31, 36);
+		}
+		return Shade(FaceColor(), -12);
+	}
+	COLORREF CtrlBorderColor() {
+		if (AfxGetAppSettings().nPeThemeMode == 1) {
+			return RGB(92, 62, 78);
+		}
+		return Shade(FaceColor(), 22);
+	}
 	COLORREF ButtonFaceColor(bool bDisabled, bool bPressed, bool bHot) {
 		return bDisabled ? Shade(FaceColor(), 16)
 			 : bPressed  ? Shade(FaceColor(), 14)
@@ -2120,7 +2135,7 @@ namespace DarkTheme
 		// Win11: tint the title-bar background with the same colour as the player's caption
 		// (ThemeRGB(45,50,55)), so the Options title matches the player and follows the sliders.
 		if (SysVersion::IsWin11orLater()) {
-			COLORREF cap = DialogThemeRGB(45, 50, 55);
+			COLORREF cap = (AfxGetAppSettings().nPeThemeMode == 1) ? RGB(29, 23, 27) : DialogThemeRGB(45, 50, 55);
 			DwmSetWindowAttribute(hWnd, 35 /*DWMWA_CAPTION_COLOR*/, &cap, sizeof(cap));
 		}
 	}
@@ -2431,22 +2446,21 @@ namespace DarkTheme
 		if (IsActive()) {
 			if (!bThemed) {
 				ThemeDialog(hDlg);
+			} else {
+				EnableForWindow(hDlg);
+				ApplyThemeToChildren(hDlg);
+				RefreshColors(hDlg);
 			}
 			return;
 		}
 		if (!bThemed) {
 			return;
 		}
-		// Turned off: the dialog keeps living, so undo ThemeDialog completely - the dialog's own
-		// background/colour subclass (it paints dark unconditionally), every child override, and the
-		// per-window dark-mode flag - then repaint frame and children.
 		LoadApi();
 		RemoveWindowSubclass(hDlg, DialogSubclassProc, kDialogSubclassId);
 		UnclipChildren(hDlg);
 		EnumChildWindows(hDlg, StripThemeChildProc, 0);
-		if (g_bApiOk && pAllowDarkModeForWindow) {
-			pAllowDarkModeForWindow(hDlg, false);
-		}
+		DisableForWindow(hDlg);
 		::RedrawWindow(hDlg, nullptr, nullptr,
 			RDW_INVALIDATE | RDW_ERASE | RDW_FRAME | RDW_ALLCHILDREN | RDW_UPDATENOW);
 	}
@@ -2474,7 +2488,7 @@ namespace DarkTheme
 		}, 0);
 		// Also re-tint the title bar (Win11) so the caption follows the sliders, like the player's.
 		if (SysVersion::IsWin11orLater()) {
-			COLORREF cap = DialogThemeRGB(45, 50, 55);
+			COLORREF cap = (AfxGetAppSettings().nPeThemeMode == 1) ? RGB(29, 23, 27) : DialogThemeRGB(45, 50, 55);
 			DwmSetWindowAttribute(hRoot, 35 /*DWMWA_CAPTION_COLOR*/, &cap, sizeof(cap));
 		}
 		::RedrawWindow(hRoot, nullptr, nullptr, RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN);

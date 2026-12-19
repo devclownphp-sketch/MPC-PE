@@ -13,10 +13,11 @@ use hyper_util::rt::TokioIo;
 use tokio::net::TcpListener;
 use tokio::sync::{Semaphore, mpsc, watch};
 
+use crate::container_probe::PINNED_HEAD_BYTES;
 use crate::error::StreamError;
 use crate::logger::log_action;
 use crate::range::{ByteRange, parse_http_range_header};
-use crate::session::{ReadRole, StreamSession};
+use crate::session::{METADATA_EPOCH_GUARD_DISTANCE, ReadRole, StreamSession};
 use crate::url_policy::redact_bridge_path;
 
 type BoxedBody = Box<dyn Body<Data = Bytes, Error = std::io::Error> + Send + Unpin>;
@@ -36,10 +37,10 @@ impl Body for ChannelBody {
     ) -> Poll<Option<Result<Frame<Self::Data>, Self::Error>>> {
         match Pin::new(&mut self.rx).poll_recv(cx) {
             Poll::Ready(Some(Ok(frame))) => {
-                if let Some(rem) = self.remaining.as_mut() {
-                    if let Some(data) = frame.data_ref() {
-                        *rem = rem.saturating_sub(data.len() as u64);
-                    }
+                if let Some(rem) = self.remaining.as_mut()
+                    && let Some(data) = frame.data_ref()
+                {
+                    *rem = rem.saturating_sub(data.len() as u64);
                 }
                 Poll::Ready(Some(Ok(frame)))
             }
@@ -572,37 +573,67 @@ async fn serve_stream_request(
     }
 
     let is_probe_req = known_len.is_some_and(|l| l <= 2 * 1024 * 1024);
-    let role = if is_seekable && !is_probe_req {
+    let is_meta_offset = is_seekable
+        && state
+            .session
+            .is_metadata_head_or_tail_offset(serve_range.start);
+    let is_meta_head_open =
+        is_meta_offset && !is_probe_req && serve_range.start < PINNED_HEAD_BYTES;
+    let mut role = if is_seekable && (is_probe_req || is_meta_offset) {
+        ReadRole::Probe
+    } else if is_seekable {
         let epoch = state.session.begin_playback_epoch();
         ReadRole::Playback { epoch }
-    } else if is_seekable {
-        ReadRole::Probe
     } else {
         ReadRole::Playback { epoch: 0 }
     };
-    let playback_epoch_opt = match role {
+    let mut playback_epoch_opt = match role {
         ReadRole::Playback { epoch } if is_seekable => Some(epoch),
         _ => None,
     };
+    let mut is_probe_role = matches!(role, ReadRole::Probe);
+    let chan_cap = if is_probe_role { 2 } else { 4 };
 
-    let (tx, rx) = mpsc::channel::<Result<Frame<Bytes>, std::io::Error>>(4);
+    log_action(
+        "bridge",
+        &format!(
+            "role={} meta_guard={} start={} len={:?}",
+            if is_probe_role { "probe" } else { "playback" },
+            is_meta_offset,
+            serve_range.start,
+            known_len
+        ),
+    );
+
+    let (tx, rx) = mpsc::channel::<Result<Frame<Bytes>, std::io::Error>>(chan_cap);
     let session = state.session.clone();
     let mut shutdown_watch = state.shutdown_tx.subscribe();
     let mut epoch_watch = session.subscribe_playback_epoch();
 
     tokio::spawn(async move {
-        let step: u64 = 1024 * 1024;
         let mut cursor = serve_range.start;
+        let mut frame_idx: u64 = 0;
 
         while cursor <= serve_range.end {
             if *shutdown_watch.borrow() || session.is_cancelled() || tx.is_closed() {
                 break;
             }
-            if let Some(ep) = playback_epoch_opt {
-                if !session.is_playback_epoch_current(ep) {
-                    break;
-                }
+            if playback_epoch_opt.is_none()
+                && is_meta_head_open
+                && cursor >= METADATA_EPOCH_GUARD_DISTANCE
+            {
+                let ep = session.begin_playback_epoch();
+                role = ReadRole::Playback { epoch: ep };
+                playback_epoch_opt = Some(ep);
+                is_probe_role = false;
+                epoch_watch = session.subscribe_playback_epoch();
             }
+            if let Some(ep) = playback_epoch_opt
+                && !session.is_playback_epoch_current(ep)
+            {
+                break;
+            }
+            let step = progressive_step(frame_idx, is_probe_role);
             let remaining = serve_range.end.saturating_sub(cursor).saturating_add(1);
             let req_len = remaining.min(step);
 
@@ -642,6 +673,7 @@ async fn serve_stream_request(
                         break;
                     }
                     cursor = cursor.saturating_add(got);
+                    frame_idx = frame_idx.saturating_add(1);
                 }
                 Err(StreamError::Cancelled) => {
                     break;
@@ -668,6 +700,15 @@ async fn serve_stream_request(
         .unwrap_or_else(|_| text_response(StatusCode::INTERNAL_SERVER_ERROR, "err"))
 }
 
+fn progressive_step(frame_idx: u64, is_probe: bool) -> u64 {
+    let base = match frame_idx {
+        0 => 64 * 1024,
+        1 => 256 * 1024,
+        _ => 1024 * 1024,
+    };
+    if is_probe { base.min(256 * 1024) } else { base }
+}
+
 fn authorize_stream_request(state: &BridgeState, path: &str, headers: &HeaderMap) -> bool {
     if let Some(rest) = path.strip_prefix("/s/") {
         let token_part = rest.split('/').next().unwrap_or("");
@@ -675,12 +716,11 @@ fn authorize_stream_request(state: &BridgeState, path: &str, headers: &HeaderMap
             return true;
         }
     }
-    if let Some(tok) = headers.get("x-stream-token").and_then(|v| v.to_str().ok()) {
-        if path == format!("/stream/{}", state.safe_filename)
-            && ct_eq(tok.as_bytes(), state.stream_token.as_bytes())
-        {
-            return true;
-        }
+    if let Some(tok) = headers.get("x-stream-token").and_then(|v| v.to_str().ok())
+        && path == format!("/stream/{}", state.safe_filename)
+        && ct_eq(tok.as_bytes(), state.stream_token.as_bytes())
+    {
+        return true;
     }
     false
 }

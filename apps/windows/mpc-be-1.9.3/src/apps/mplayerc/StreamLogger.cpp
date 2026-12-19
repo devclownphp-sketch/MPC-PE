@@ -17,7 +17,7 @@ namespace
 
 CStringW StreamLogger::GetLogFilePath()
 {
-	return GetProgramDir() + L"logs\\mpc-be-stream.log";
+	return GetProgramDir() + L"logs\\mpc-pe.log";
 }
 
 CStringW StreamLogger::RedactUrl(const CStringW& url)
@@ -75,12 +75,12 @@ void StreamLogger::LogAction(LPCWSTR component, const CStringW& message)
 	const CStringW logDir = GetProgramDir() + L"logs";
 	::CreateDirectoryW(logDir, nullptr);
 
-	const CStringW logPath = logDir + L"\\mpc-be-stream.log";
+	const CStringW logPath = logDir + L"\\mpc-pe.log";
 	WIN32_FILE_ATTRIBUTE_DATA attr = {};
 	if (::GetFileAttributesExW(logPath, GetFileExInfoStandard, &attr)) {
 		const ULONGLONG fileSize = (static_cast<ULONGLONG>(attr.nFileSizeHigh) << 32) | attr.nFileSizeLow;
 		if (fileSize >= kMaxLogBytes) {
-			const CStringW backupPath = logDir + L"\\mpc-be-stream.prev.log";
+			const CStringW backupPath = logDir + L"\\mpc-pe.prev.log";
 			::DeleteFileW(backupPath);
 			::MoveFileW(logPath, backupPath);
 		}

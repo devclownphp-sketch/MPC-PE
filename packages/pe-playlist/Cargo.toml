@@ -1,0 +1,14 @@
+[package]
+name = "pe-playlist"
+version = "0.1.0"
+edition = "2024"
+license = "GPL-3.0-only"
+description = "Smart series episode sorter and M3U8/XSPF/PLS playlist parser and exporter for MPC-PE (Pink Edition)"
+
+[lib]
+name = "pe_playlist"
+path = "src/lib.rs"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+url = "2"

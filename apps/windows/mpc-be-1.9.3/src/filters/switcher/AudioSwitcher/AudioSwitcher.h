@@ -75,6 +75,19 @@ class __declspec(uuid("18C16B08-6497-420e-AD14-22D21C2CEAB7"))
 
 	REFERENCE_TIME m_rtNextStart;
 
+	HMODULE m_hPeFfi = nullptr;
+	void* m_pPeDsp = nullptr;
+	unsigned m_uPeDspRate = 0;
+	unsigned m_uPeDspCh = 0;
+	int m_nPeEqPreset = 0;
+	bool m_bPeNightMode = false;
+	bool m_bPeLoudness = false;
+	bool m_bPeFfiAttempted = false;
+
+	void ReleasePeAudioDsp();
+	void EnsurePeAudioDsp(unsigned sampleRate, unsigned channels);
+	void ResetPeAudioDsp();
+
 	void CheckSupportedOutputMediaType() override;
 
 public:
@@ -101,6 +114,7 @@ public:
 	STDMETHODIMP SetAudioFilter1(const char* str_filter) override;
 	STDMETHODIMP_(int) GetAudioFilterState() override;
 	STDMETHODIMP SetAudioFiltersNotForStereo(bool bDisableForStereo) override;
+	STDMETHODIMP SetPeAudioDsp(int iEqPreset, bool bNightMode, bool bLoudnessNorm) override;
 
 	// IAMStreamSelect
 	STDMETHODIMP Enable(long lIndex, DWORD dwFlags) override;

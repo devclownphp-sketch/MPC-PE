@@ -31,4 +31,4 @@
 
 #include "resource.h"
 
-inline constexpr auto shellExtKeyName = L"Software\\MPC-BE.ShellExt";
+inline constexpr auto shellExtKeyName = L"Software\\MPC-PE.ShellExt";

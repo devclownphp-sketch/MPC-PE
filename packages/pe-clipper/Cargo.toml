@@ -1,0 +1,14 @@
+[package]
+name = "pe-clipper"
+version = "0.1.0"
+edition = "2024"
+license = "GPL-3.0-only"
+description = "Lossless keyframe-aligned clip and snapshot export planner for MPC-PE (Pink Edition)"
+
+[lib]
+name = "pe_clipper"
+path = "src/lib.rs"
+
+[dependencies]
+pe-types = { path = "../pe-types" }
+serde = { version = "1", features = ["derive"] }

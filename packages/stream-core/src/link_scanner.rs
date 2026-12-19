@@ -311,18 +311,18 @@ pub fn is_valid_ytdlp_override_path(raw: &str) -> bool {
 }
 
 pub fn find_ytdlp_binary(configured_path: Option<&str>) -> Option<PathBuf> {
-    if let Some(raw) = configured_path {
-        if is_valid_ytdlp_override_path(raw) {
-            return Some(PathBuf::from(raw.trim()));
-        }
+    if let Some(raw) = configured_path
+        && is_valid_ytdlp_override_path(raw)
+    {
+        return Some(PathBuf::from(raw.trim()));
     }
-    if let Ok(exe) = std::env::current_exe() {
-        if let Some(dir) = exe.parent() {
-            for name in ["yt-dlp.exe", "yt-dlp"] {
-                let candidate = dir.join(name);
-                if candidate.is_file() {
-                    return Some(candidate);
-                }
+    if let Ok(exe) = std::env::current_exe()
+        && let Some(dir) = exe.parent()
+    {
+        for name in ["yt-dlp.exe", "yt-dlp"] {
+            let candidate = dir.join(name);
+            if candidate.is_file() {
+                return Some(candidate);
             }
         }
     }
@@ -530,10 +530,10 @@ fn validate_direct_media_metadata(meta: &ResourceMetadata, raw_url: &str) -> Res
     if meta.container_format.is_some() || meta.video_codec.is_some() || meta.audio_codec.is_some() {
         return Ok(());
     }
-    if let Some(name) = meta.display_filename.as_deref() {
-        if has_allowed_media_ext(name) {
-            return Ok(());
-        }
+    if let Some(name) = meta.display_filename.as_deref()
+        && has_allowed_media_ext(name)
+    {
+        return Ok(());
     }
     if has_allowed_media_ext(raw_url) {
         return Ok(());
@@ -679,29 +679,27 @@ pub async fn scan_single_link(
     };
 
     if let Err(reason) = validate_direct_media_metadata(&meta, parsed.as_str()) {
-        if yt_dlp_enabled {
-            if let Some(bin) = yt_dlp_bin {
-                if let Ok(resolved) =
-                    resolve_with_ytdlp(bin.as_path(), parsed.as_str(), allow_local_targets).await
-                {
-                    return ScannedLinkEntry {
-                        url: item.url,
-                        redacted_url: redact_url(&parsed),
-                        title: resolved.title,
-                        source: "yt-dlp".to_string(),
-                        content_type: resolved.ext.map(|e| format!("video/{e}")),
-                        content_length: None,
-                        duration_seconds: resolved.duration_seconds,
-                        video_width: resolved.video_width,
-                        video_height: resolved.video_height,
-                        seekable: true,
-                        resolved_url: Some(resolved.media_url),
-                        error: None,
-                        checked_at_ms,
-                        expired_at_ms: None,
-                    };
-                }
-            }
+        if yt_dlp_enabled
+            && let Some(bin) = yt_dlp_bin
+            && let Ok(resolved) =
+                resolve_with_ytdlp(bin.as_path(), parsed.as_str(), allow_local_targets).await
+        {
+            return ScannedLinkEntry {
+                url: item.url,
+                redacted_url: redact_url(&parsed),
+                title: resolved.title,
+                source: "yt-dlp".to_string(),
+                content_type: resolved.ext.map(|e| format!("video/{e}")),
+                content_length: None,
+                duration_seconds: resolved.duration_seconds,
+                video_width: resolved.video_width,
+                video_height: resolved.video_height,
+                seekable: true,
+                resolved_url: Some(resolved.media_url),
+                error: None,
+                checked_at_ms,
+                expired_at_ms: None,
+            };
         }
         return build_failed_entry(&item, "direct", reason, checked_at_ms);
     }

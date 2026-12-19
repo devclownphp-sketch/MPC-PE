@@ -71,10 +71,10 @@ impl MkvHeader {
     ) -> Option<MkvCuePoint> {
         let mut best: Option<MkvCuePoint> = None;
         for cue in &self.cues {
-            if let Some(tf) = track_filter {
-                if cue.track != tf {
-                    continue;
-                }
+            if let Some(tf) = track_filter
+                && cue.track != tf
+            {
+                continue;
             }
             if cue.time <= target {
                 best = Some(*cue);
@@ -136,10 +136,10 @@ pub fn parse_mkv_slice(data: &[u8]) -> Option<MkvHeader> {
     parse_children(&data[seg_data_off..seg_end], |id, payload| match id {
         ID_INFO => parse_children(payload, |iid, ip| match iid {
             ID_TIMECODE_SCALE => {
-                if let Some(v) = read_uint(ip) {
-                    if v > 0 {
-                        out.timecode_scale_ns = v;
-                    }
+                if let Some(v) = read_uint(ip)
+                    && v > 0
+                {
+                    out.timecode_scale_ns = v;
                 }
             }
             ID_DURATION => raw_duration = read_float(ip),
@@ -147,10 +147,11 @@ pub fn parse_mkv_slice(data: &[u8]) -> Option<MkvHeader> {
             _ => {}
         }),
         ID_TRACKS => parse_children(payload, |tid, tp| {
-            if tid == ID_TRACK_ENTRY && out.tracks.len() < MAX_MKV_TRACKS {
-                if let Some(track) = parse_track_entry(tp) {
-                    out.tracks.push(track);
-                }
+            if tid == ID_TRACK_ENTRY
+                && out.tracks.len() < MAX_MKV_TRACKS
+                && let Some(track) = parse_track_entry(tp)
+            {
+                out.tracks.push(track);
             }
         }),
         ID_CUES => parse_children(payload, |cid, cp| {

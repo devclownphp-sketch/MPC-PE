@@ -5,7 +5,11 @@ use std::path::Path;
 
 use pe_hls::dash::parse_dash_mpd;
 use pe_hls::{HlsPlaylist, parse_hls};
-use pe_network::{DlnaDevice, NetworkEntry};
+use pe_ipc::{
+    IpcAuthToken, IpcCommand, IpcPlayerStatus, IpcResponse, MAX_IPC_LINE_BYTES,
+    parse_and_auth_request,
+};
+use pe_network::NetworkEntry;
 use serde::{Deserialize, Serialize};
 use stream_core::bridge::LocalBridge;
 use stream_core::hls_session::{AdaptiveBridge, AdaptiveBridgeConfig, is_adaptive_url};
@@ -14,10 +18,7 @@ use stream_core::link_scanner::{
     read_validated_link_file, resolve_with_ytdlp, scan_links,
 };
 use stream_core::logger::{init_logger, log_action};
-use stream_core::net_ops::{
-    SubtitleSearchHit, browse_network_target, cast_dlna_play, cast_dlna_stop, discover_lan_dlna,
-    merge_dual_subtitle_files, search_opensubtitles,
-};
+use stream_core::net_ops::browse_network_target;
 use stream_core::probe::ResourceMetadata;
 use stream_core::session::{SessionConfig, StreamSession};
 use stream_core::settings_store::PeSettings;
@@ -82,28 +83,6 @@ struct LaunchRequest {
     hls_text: Option<String>,
     #[serde(default)]
     dash_text: Option<String>,
-    #[serde(default)]
-    primary_sub_path: Option<String>,
-    #[serde(default)]
-    secondary_sub_path: Option<String>,
-    #[serde(default)]
-    output_sub_path: Option<String>,
-    #[serde(default)]
-    play_res_x: Option<u32>,
-    #[serde(default)]
-    play_res_y: Option<u32>,
-    #[serde(default)]
-    cast_control_url: Option<String>,
-    #[serde(default)]
-    cast_title: Option<String>,
-    #[serde(default)]
-    cast_timeout_ms: Option<u64>,
-    #[serde(default)]
-    sub_query: Option<String>,
-    #[serde(default)]
-    sub_lang: Option<String>,
-    #[serde(default)]
-    sub_api_key: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -179,21 +158,13 @@ struct LaunchResponse {
     dash_summary: Option<DashSummaryOut>,
     #[serde(skip_serializing_if = "Option::is_none")]
     network_entries: Option<Vec<NetworkEntry>>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    dlna_devices: Option<Vec<DlnaDevice>>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    merged_cues_count: Option<usize>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    cast_status: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    subtitle_hits: Option<Vec<SubtitleSearchHit>>,
     error: Option<String>,
 }
 
 #[tokio::main]
 async fn main() {
     init_logger();
-    log_action("main", "stream-core started");
+    log_action("main", "mpc-pe core started");
 
     let mut line = String::new();
     let stdin = std::io::stdin();
@@ -213,6 +184,134 @@ async fn main() {
             std::process::exit(1);
         }
     };
+
+    if req.mode.as_deref() == Some("ipc_server") {
+        let token = match IpcAuthToken::generate() {
+            Ok(t) => t,
+            Err(e) => {
+                emit_error(&e);
+                std::process::exit(2);
+            }
+        };
+        let listener = match tokio::net::TcpListener::bind("127.0.0.1:0").await {
+            Ok(l) => l,
+            Err(e) => {
+                emit_error(&format!("failed binding loopback IPC server: {e}"));
+                std::process::exit(2);
+            }
+        };
+        let Ok(addr) = listener.local_addr() else {
+            emit_error("failed reading IPC local address");
+            std::process::exit(2);
+        };
+        emit_response(&LaunchResponse {
+            ok: true,
+            control_url: Some(format!("tcp://{addr}")),
+            control_token: Some(token.as_str().to_string()),
+            ..LaunchResponse::default()
+        });
+
+        let (shutdown_tx, mut shutdown_rx) = tokio::sync::watch::channel(false);
+        std::thread::spawn(move || {
+            let mut s = String::new();
+            let stdin_inner = std::io::stdin();
+            let mut guard = stdin_inner.lock();
+            loop {
+                s.clear();
+                match guard.read_line(&mut s) {
+                    Ok(0) | Err(_) => {
+                        let _ = shutdown_tx.send(true);
+                        break;
+                    }
+                    Ok(_) => {
+                        if s.trim().eq_ignore_ascii_case("stop") {
+                            let _ = shutdown_tx.send(true);
+                            break;
+                        }
+                    }
+                }
+            }
+        });
+
+        loop {
+            tokio::select! {
+                _ = shutdown_rx.changed() => {
+                    if *shutdown_rx.borrow() {
+                        break;
+                    }
+                }
+                accept_res = listener.accept() => {
+                    let Ok((stream, peer)) = accept_res else {
+                        continue;
+                    };
+                    if !peer.ip().is_loopback() {
+                        continue;
+                    }
+                    let tok_clone = token.clone();
+                    tokio::spawn(async move {
+                        use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+                        let (r, mut w) = stream.into_split();
+                        let mut reader = BufReader::new(r);
+                        let mut buf = Vec::with_capacity(512);
+                        loop {
+                            buf.clear();
+                            let Ok(n) = reader.read_until(b'\n', &mut buf).await else {
+                                break;
+                            };
+                            if n == 0 {
+                                break;
+                            }
+                            if buf.len() > MAX_IPC_LINE_BYTES {
+                                let resp = IpcResponse {
+                                    id: 0,
+                                    ok: false,
+                                    status: None,
+                                    error: Some("IPC request exceeds maximum line length".to_string()),
+                                };
+                                if let Ok(line) = serde_json::to_string(&resp) {
+                                    let _ = w.write_all(format!("{line}\n").as_bytes()).await;
+                                }
+                                break;
+                            }
+                            let Ok(raw_str) = std::str::from_utf8(&buf) else {
+                                break;
+                            };
+                            let resp = match parse_and_auth_request(raw_str, &tok_clone) {
+                                Ok(ipc_req) => {
+                                    let status = match ipc_req.command {
+                                        IpcCommand::Ping | IpcCommand::GetStatus => Some(IpcPlayerStatus {
+                                            version: CURRENT_VERSION.to_string(),
+                                            playing: false,
+                                            paused: false,
+                                            position_ms: 0,
+                                            duration_ms: 0,
+                                            volume: 100,
+                                            title: "MPC-PE (Pink Edition)".to_string(),
+                                        }),
+                                        _ => None,
+                                    };
+                                    IpcResponse {
+                                        id: ipc_req.id,
+                                        ok: true,
+                                        status,
+                                        error: None,
+                                    }
+                                }
+                                Err(err_resp) => err_resp,
+                            };
+                            if let Ok(line) = serde_json::to_string(&resp) {
+                                if w.write_all(format!("{line}\n").as_bytes()).await.is_err() {
+                                    break;
+                                }
+                                let _ = w.flush().await;
+                            }
+                        }
+                    });
+                }
+            }
+        }
+        return;
+    }
 
     if req.mode.as_deref() == Some("parse_hls") {
         let raw_hls = req.hls_text.unwrap_or_default();
@@ -346,118 +445,6 @@ async fn main() {
             Ok(entries) => emit_response(&LaunchResponse {
                 ok: true,
                 network_entries: Some(entries),
-                ..LaunchResponse::default()
-            }),
-            Err(err) => {
-                emit_error(&err);
-                std::process::exit(2);
-            }
-        }
-        return;
-    }
-
-    if req.mode.as_deref() == Some("cast_discover") {
-        let timeout_ms = req.cast_timeout_ms.unwrap_or(1200);
-        let devices = tokio::task::spawn_blocking(move || discover_lan_dlna(timeout_ms))
-            .await
-            .unwrap_or_default();
-        emit_response(&LaunchResponse {
-            ok: true,
-            dlna_devices: Some(devices),
-            ..LaunchResponse::default()
-        });
-        return;
-    }
-
-    if req.mode.as_deref() == Some("cast_play") {
-        let Some(ctrl) = req
-            .cast_control_url
-            .as_deref()
-            .filter(|s| !s.trim().is_empty())
-        else {
-            emit_error("missing cast_control_url for cast_play");
-            std::process::exit(2);
-        };
-        let title = req.cast_title.as_deref().unwrap_or("MPC-PE Stream");
-        match cast_dlna_play(ctrl, &req.url, title, req.allow_local_targets).await {
-            Ok(status) => emit_response(&LaunchResponse {
-                ok: true,
-                cast_status: Some(status),
-                ..LaunchResponse::default()
-            }),
-            Err(err) => {
-                emit_error(&err);
-                std::process::exit(2);
-            }
-        }
-        return;
-    }
-
-    if req.mode.as_deref() == Some("cast_stop") {
-        let Some(ctrl) = req
-            .cast_control_url
-            .as_deref()
-            .filter(|s| !s.trim().is_empty())
-        else {
-            emit_error("missing cast_control_url for cast_stop");
-            std::process::exit(2);
-        };
-        match cast_dlna_stop(ctrl, req.allow_local_targets).await {
-            Ok(status) => emit_response(&LaunchResponse {
-                ok: true,
-                cast_status: Some(status),
-                ..LaunchResponse::default()
-            }),
-            Err(err) => {
-                emit_error(&err);
-                std::process::exit(2);
-            }
-        }
-        return;
-    }
-
-    if req.mode.as_deref() == Some("sub_search") {
-        let q = req.sub_query.as_deref().unwrap_or("");
-        let lang = req.sub_lang.as_deref().unwrap_or("en");
-        match search_opensubtitles(q, lang, req.sub_api_key.as_deref()).await {
-            Ok(hits) => emit_response(&LaunchResponse {
-                ok: true,
-                subtitle_hits: Some(hits),
-                ..LaunchResponse::default()
-            }),
-            Err(err) => {
-                emit_error(&err);
-                std::process::exit(2);
-            }
-        }
-        return;
-    }
-
-    if req.mode.as_deref() == Some("sub_merge_dual") {
-        let (Some(p1), Some(p2), Some(out)) = (
-            req.primary_sub_path
-                .as_deref()
-                .filter(|s| !s.trim().is_empty()),
-            req.secondary_sub_path
-                .as_deref()
-                .filter(|s| !s.trim().is_empty()),
-            req.output_sub_path
-                .as_deref()
-                .filter(|s| !s.trim().is_empty()),
-        ) else {
-            emit_error("missing subtitle paths for sub_merge_dual");
-            std::process::exit(2);
-        };
-        match merge_dual_subtitle_files(
-            Path::new(p1),
-            Path::new(p2),
-            Path::new(out),
-            req.play_res_x.unwrap_or(1920),
-            req.play_res_y.unwrap_or(1080),
-        ) {
-            Ok(count) => emit_response(&LaunchResponse {
-                ok: true,
-                merged_cues_count: Some(count),
                 ..LaunchResponse::default()
             }),
             Err(err) => {
@@ -656,32 +643,30 @@ async fn main() {
     }
 
     let mut ytdlp_title_override: Option<String> = None;
-    if let Ok(parsed_in) = validate_url(&req.url) {
-        if is_ytdlp_page_url(&parsed_in) {
-            if !req.yt_dlp_enabled {
-                emit_error(
-                    "yt-dlp is disabled (turn on 'Use yt-dlp' to stream YouTube/Twitch/etc.)",
-                );
-                std::process::exit(2);
+    if let Ok(parsed_in) = validate_url(&req.url)
+        && is_ytdlp_page_url(&parsed_in)
+    {
+        if !req.yt_dlp_enabled {
+            emit_error("yt-dlp is disabled (turn on 'Use yt-dlp' to stream YouTube/Twitch/etc.)");
+            std::process::exit(2);
+        }
+        let Some(bin) = find_ytdlp_binary(req.yt_dlp_path.as_deref()) else {
+            emit_error("yt-dlp.exe not found next to player or in PATH");
+            std::process::exit(2);
+        };
+        match resolve_with_ytdlp(&bin, parsed_in.as_str(), req.allow_local_targets).await {
+            Ok(resolved) => {
+                req.url = resolved.media_url;
+                ytdlp_title_override = Some(resolved.title);
+                if req.filename_hint.is_none() {
+                    let ext = resolved.ext.as_deref().unwrap_or("mp4");
+                    req.filename_hint = Some(format!("stream.{ext}"));
+                }
             }
-            let Some(bin) = find_ytdlp_binary(req.yt_dlp_path.as_deref()) else {
-                emit_error("yt-dlp.exe not found next to player or in PATH");
+            Err(e) => {
+                log_action("main", &format!("yt-dlp resolve failed: {e}"));
+                emit_error(&e);
                 std::process::exit(2);
-            };
-            match resolve_with_ytdlp(&bin, parsed_in.as_str(), req.allow_local_targets).await {
-                Ok(resolved) => {
-                    req.url = resolved.media_url;
-                    ytdlp_title_override = Some(resolved.title);
-                    if req.filename_hint.is_none() {
-                        let ext = resolved.ext.as_deref().unwrap_or("mp4");
-                        req.filename_hint = Some(format!("stream.{ext}"));
-                    }
-                }
-                Err(e) => {
-                    log_action("main", &format!("yt-dlp resolve failed: {e}"));
-                    emit_error(&e);
-                    std::process::exit(2);
-                }
             }
         }
     }
@@ -741,7 +726,7 @@ async fn main() {
             }
         }
         adaptive.shutdown().await;
-        log_action("main", "stream-core adaptive exited cleanly");
+        log_action("main", "mpc-pe adaptive exited cleanly");
         return;
     }
 
@@ -856,7 +841,7 @@ async fn main() {
         metadata: Some(meta_out),
         ..LaunchResponse::default()
     });
-    log_action("main", "bridge active and waiting for MPC-BE requests");
+    log_action("main", "bridge active and waiting for MPC-PE requests");
 
     let eof_rx = spawn_stdin_eof_watcher();
     tokio::select! {
@@ -872,7 +857,7 @@ async fn main() {
     }
 
     bridge.shutdown().await;
-    log_action("main", "stream-core exited cleanly");
+    log_action("main", "mpc-pe core exited cleanly");
 }
 
 fn spawn_stdin_eof_watcher() -> tokio::sync::oneshot::Receiver<()> {

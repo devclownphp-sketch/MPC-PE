@@ -330,6 +330,22 @@ name = "pe-audiotools"
 version = "0.1.0"
 
 [[package]]
+name = "pe-chapters"
+version = "0.1.0"
+dependencies = [
+ "pe-types",
+ "serde",
+]
+
+[[package]]
+name = "pe-clipper"
+version = "0.1.0"
+dependencies = [
+ "pe-types",
+ "serde",
+]
+
+[[package]]
 name = "pe-demux-avi"
 version = "0.1.0"
 dependencies = [
@@ -362,12 +378,22 @@ name = "pe-ffi"
 version = "0.1.0"
 dependencies = [
  "pe-audiotools",
+ "pe-chapters",
+ "pe-clipper",
  "pe-demux-avi",
  "pe-demux-mkv",
  "pe-demux-mp4",
  "pe-demux-mpeg",
+ "pe-ipc",
+ "pe-library",
+ "pe-palette",
+ "pe-playlist",
+ "pe-profiles",
+ "pe-search",
  "pe-subtitles",
  "pe-types",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
@@ -387,12 +413,74 @@ dependencies = [
 ]
 
 [[package]]
+name = "pe-installer-win"
+version = "0.1.0"
+dependencies = [
+ "getrandom 0.3.4",
+ "pe-installer",
+ "pe-types",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "pe-ipc"
+version = "0.1.0"
+dependencies = [
+ "getrandom 0.3.4",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "pe-library"
+version = "0.1.0"
+dependencies = [
+ "getrandom 0.3.4",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "pe-network"
 version = "0.1.0"
 dependencies = [
  "pe-types",
  "serde",
  "url",
+]
+
+[[package]]
+name = "pe-palette"
+version = "0.1.0"
+dependencies = [
+ "pe-types",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "pe-playlist"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "url",
+]
+
+[[package]]
+name = "pe-profiles"
+version = "0.1.0"
+dependencies = [
+ "pe-types",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "pe-search"
+version = "0.1.0"
+dependencies = [
+ "pe-types",
+ "serde",
 ]
 
 [[package]]
@@ -600,9 +688,9 @@ dependencies = [
  "hyper",
  "hyper-util",
  "pe-hls",
+ "pe-ipc",
  "pe-network",
  "pe-settings",
- "pe-subtitles",
  "pe-types",
  "ring",
  "rustls",

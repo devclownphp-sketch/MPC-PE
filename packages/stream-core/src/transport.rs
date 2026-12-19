@@ -713,15 +713,14 @@ impl HttpTransport {
         let cache_key = (host_clean.to_ascii_lowercase(), port);
         {
             let cache = self.dns_cache.lock().unwrap_or_else(|e| e.into_inner());
-            if let Some((addrs, cached_at)) = cache.get(&cache_key) {
-                if cached_at.elapsed() < Duration::from_secs(60)
-                    && !addrs.is_empty()
-                    && addrs
-                        .iter()
-                        .all(|a| !is_forbidden_ip(a.ip(), self.policy.allow_local_targets))
-                {
-                    return Ok(addrs.clone());
-                }
+            if let Some((addrs, cached_at)) = cache.get(&cache_key)
+                && cached_at.elapsed() < Duration::from_secs(60)
+                && !addrs.is_empty()
+                && addrs
+                    .iter()
+                    .all(|a| !is_forbidden_ip(a.ip(), self.policy.allow_local_targets))
+            {
+                return Ok(addrs.clone());
             }
         }
 

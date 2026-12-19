@@ -71,6 +71,13 @@ pub enum HlsPlaylist {
     Media(MediaPlaylist),
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum QualityPreference {
+    Auto,
+    MaxHeight(u32),
+    AudioOnly,
+}
+
 pub fn pick_best_variant(
     variants: &[HlsVariant],
     max_bandwidth: Option<u64>,
@@ -86,6 +93,67 @@ pub fn pick_best_variant(
         return variants.iter().min_by_key(|v| v.bandwidth);
     }
     variants.iter().max_by_key(|v| v.bandwidth)
+}
+
+pub fn pick_variant_by_preference(
+    variants: &[HlsVariant],
+    pref: QualityPreference,
+    max_bandwidth: Option<u64>,
+) -> Option<&HlsVariant> {
+    match pref {
+        QualityPreference::Auto => pick_best_variant(variants, max_bandwidth),
+        QualityPreference::MaxHeight(max_h) => {
+            let matching_best = match max_bandwidth {
+                Some(cap) => variants
+                    .iter()
+                    .filter(|v| {
+                        v.resolution.is_some_and(|r| r.height <= max_h) && v.bandwidth <= cap
+                    })
+                    .max_by_key(|v| v.bandwidth)
+                    .or_else(|| {
+                        variants
+                            .iter()
+                            .filter(|v| v.resolution.is_some_and(|r| r.height <= max_h))
+                            .min_by_key(|v| v.bandwidth)
+                    }),
+                None => variants
+                    .iter()
+                    .filter(|v| v.resolution.is_some_and(|r| r.height <= max_h))
+                    .max_by_key(|v| v.bandwidth),
+            };
+            matching_best.or_else(|| {
+                variants
+                    .iter()
+                    .min_by_key(|v| (v.resolution.map_or(u32::MAX, |r| r.height), v.bandwidth))
+            })
+        }
+        QualityPreference::AudioOnly => variants
+            .iter()
+            .filter(|v| v.resolution.is_none())
+            .min_by_key(|v| v.bandwidth)
+            .or_else(|| variants.iter().min_by_key(|v| v.bandwidth)),
+    }
+}
+
+pub fn ytdlp_format_selector(pref: QualityPreference) -> &'static str {
+    match pref {
+        QualityPreference::Auto => {
+            "bestvideo[ext=mp4]+bestaudio[ext=m4a]/bestvideo+bestaudio/best[ext=mp4]/best[ext=mkv]/best"
+        }
+        QualityPreference::MaxHeight(2160..) => {
+            "bestvideo[height<=2160]+bestaudio/best[height<=2160]/best"
+        }
+        QualityPreference::MaxHeight(1080..=2159) => {
+            "bestvideo[height<=1080]+bestaudio/best[height<=1080]/best"
+        }
+        QualityPreference::MaxHeight(720..=1079) => {
+            "bestvideo[height<=720]+bestaudio/best[height<=720]/best"
+        }
+        QualityPreference::MaxHeight(..=719) => {
+            "bestvideo[height<=480]+bestaudio/best[height<=480]/best"
+        }
+        QualityPreference::AudioOnly => "bestaudio/best",
+    }
 }
 
 pub fn parse_hls(raw: &str, base_url: Option<&Url>) -> Result<HlsPlaylist, String> {

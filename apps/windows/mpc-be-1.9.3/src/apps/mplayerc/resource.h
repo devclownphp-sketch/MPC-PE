@@ -1896,20 +1896,38 @@
 #define IDC_STREAM_FAILED_DETAIL        22129
 #define IDC_STREAM_FAILED_STATUS        22130
 #define IDC_STREAM_CHECK_UPDATE_BTN     22131
-#define IDC_STREAM_DUAL_SUB_BTN         22132
-#define IDC_STREAM_CAST_BTN             22133
 #define IDC_STREAM_THEME_LABEL          22134
 #define IDC_STREAM_THEME_COMBO          22135
-#define IDC_STREAM_SUB_SEARCH_BTN       22136
 #define IDC_STREAM_SEEK_OPEN_OPTS_BTN   22137
+#define IDC_STREAM_BOTTOM_OPTS_BTN      22138
+#define IDC_PE_OPTS_SEARCH_EDIT         22139
+#define IDC_PE_OPTS_SEARCH_LIST         22140
+#define IDD_PPAGEMPCPE                  44107
+#define IDC_PE_PAGE_THEME_COMBO         22141
+#define IDC_PE_PAGE_HUD_SHOW            22142
+#define IDC_PE_PAGE_HUD_DL              22143
+#define IDC_PE_PAGE_HUD_FWD             22144
+#define IDC_PE_PAGE_HUD_PING            22145
+#define IDC_PE_PAGE_HUD_UL              22146
+#define IDC_PE_PAGE_HUD_BUF             22147
+#define IDC_PE_PAGE_SEEK_DELAY_EDIT     22148
+#define IDC_PE_PAGE_YTDLP_CHK           22149
+#define IDC_PE_PAGE_AUTOPROFILES_CHK    22150
+#define IDC_PE_PAGE_AUTOSKIP_CHK        22151
+#define IDC_PE_PAGE_EQ_COMBO            22152
+#define IDC_PE_PAGE_NIGHTMODE_CHK       22153
+#define IDC_PE_PAGE_LOUDNESS_CHK        22154
+#define IDC_PE_PAGE_IPC_CHK             22155
+#define IDC_PE_PAGE_OPEN_STREAM_BTN     22156
+#define IDC_PE_PAGE_CHECK_UPD_BTN       22157
 
 // Next default values for new objects
 //
 #ifdef APSTUDIO_INVOKED
 #ifndef APSTUDIO_READONLY_SYMBOLS
-#define _APS_NEXT_RESOURCE_VALUE        44107
+#define _APS_NEXT_RESOURCE_VALUE        44108
 #define _APS_NEXT_COMMAND_VALUE         1206
-#define _APS_NEXT_CONTROL_VALUE         22138
+#define _APS_NEXT_CONTROL_VALUE         22158
 #define _APS_NEXT_SYMED_VALUE           24044
 #endif
 #endif

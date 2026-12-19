@@ -784,6 +784,12 @@ public:
 	UINT			uStreamHudMask;
 	int				nStreamSeekCoalesceMs;
 	int				nPeThemeMode;
+	bool			bPeAutoProfiles;
+	bool			bPeAutoSkipChapters;
+	int				nPeEqPreset;
+	bool			bPeNightMode;
+	bool			bPeLoudnessNorm;
+	bool			bPeIpcEnabled;
 	// Language
 	int				iLanguage;
 	int				iCurrentLanguage;

@@ -6,6 +6,7 @@ use std::path::{Component, Path, PathBuf};
 use serde::{Deserialize, Serialize};
 
 pub const MANAGED_FILES: &[&str] = &[
+    "mpc-pe64.exe",
     "mpc-be64.exe",
     "stream-core.exe",
     "pe_ffi.dll",
@@ -46,10 +47,10 @@ pub fn validate_target_dir(dir: &Path) -> Result<PathBuf, String> {
     if dir.parent().is_none() {
         return Err("refusing to use filesystem root as install directory".to_string());
     }
-    if let Ok(meta) = fs::symlink_metadata(dir) {
-        if meta.file_type().is_symlink() {
-            return Err("refusing symlink install target directory".to_string());
-        }
+    if let Ok(meta) = fs::symlink_metadata(dir)
+        && meta.file_type().is_symlink()
+    {
+        return Err("refusing symlink install target directory".to_string());
     }
     Ok(dir.to_path_buf())
 }
@@ -87,18 +88,22 @@ pub fn remove_managed_files(target_dir: &Path) -> Result<usize, String> {
     let mut removed = 0usize;
     for name in MANAGED_FILES {
         let p = validated.join(name);
-        if let Ok(meta) = fs::symlink_metadata(&p) {
-            if !meta.file_type().is_symlink() && meta.is_file() && fs::remove_file(&p).is_ok() {
-                removed += 1;
-            }
+        if let Ok(meta) = fs::symlink_metadata(&p)
+            && !meta.file_type().is_symlink()
+            && meta.is_file()
+            && fs::remove_file(&p).is_ok()
+        {
+            removed += 1;
         }
     }
     for dir in MANAGED_DIRS {
         let p = validated.join(dir);
-        if let Ok(meta) = fs::symlink_metadata(&p) {
-            if !meta.file_type().is_symlink() && meta.is_dir() && fs::remove_dir_all(&p).is_ok() {
-                removed += 1;
-            }
+        if let Ok(meta) = fs::symlink_metadata(&p)
+            && !meta.file_type().is_symlink()
+            && meta.is_dir()
+            && fs::remove_dir_all(&p).is_ok()
+        {
+            removed += 1;
         }
     }
     Ok(removed)

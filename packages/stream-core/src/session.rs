@@ -9,8 +9,11 @@ use http_body_util::BodyExt;
 use tokio::sync::{Notify, Semaphore, watch};
 use url::Url;
 
-use crate::buffer::BoundedChunkCache;
-use crate::container_probe::inspect_remote_container;
+use crate::buffer::{BoundedChunkCache, compute_pinned_chunks};
+use crate::container_probe::{PINNED_HEAD_BYTES, PINNED_TAIL_BYTES, inspect_remote_container};
+
+pub(crate) const METADATA_EPOCH_GUARD_DISTANCE: u64 = 16 * 1024 * 1024;
+const HOT_START_PIN_WAIT: Duration = Duration::from_millis(2500);
 use crate::error::StreamError;
 use crate::logger::log_action;
 use crate::metrics::{MetricsSnapshot, StreamMetrics};
@@ -268,20 +271,25 @@ impl StreamSession {
         let permits = tuned_workers.clamp(1, 16);
 
         let csz = cache.chunk_size().max(1);
-        cache.pin_chunk(0);
-        if metadata.is_seekable && metadata.range_verified {
+        let (pinned_head, pinned_tail) = if metadata.is_seekable && metadata.range_verified {
             if let Some(total) = total_opt {
-                let max_idx = (total.saturating_sub(1)) / csz;
-                cache.pin_chunk(max_idx);
-                if max_idx > 1 {
-                    cache.pin_chunk(max_idx - 1);
+                let (head, tail) = compute_pinned_chunks(total, csz, tuned_buf);
+                for &idx in head.iter().chain(tail.iter()) {
+                    cache.pin_chunk(idx);
                 }
+                (head, tail)
+            } else {
+                cache.pin_chunk(0);
+                (vec![0], Vec::new())
             }
         } else {
-            for idx in 1..=3 {
+            for idx in 0..=3 {
                 cache.pin_chunk(idx);
             }
-        }
+            (vec![0, 1, 2, 3], Vec::new())
+        };
+        let pinned_head_count = pinned_head.len();
+        let pinned_tail_count = pinned_tail.len();
 
         let effective_ahead = tuned_ahead.min(3200);
         let hot_start_chunks = compute_hot_start_chunks(
@@ -299,7 +307,7 @@ impl StreamSession {
         log_action(
             "session",
             &format!(
-                "opened url={} len={:?} seekable={} format={:?} dur={:?} vcodec={:?} acodec={:?} title={:?} hot={} hot_chunks={}",
+                "opened url={} len={:?} seekable={} format={:?} dur={:?} vcodec={:?} acodec={:?} title={:?} hot={} hot_chunks={} pinned_head={} pinned_tail={}",
                 metadata.final_url_redacted,
                 metadata.content_length,
                 metadata.is_seekable,
@@ -309,7 +317,9 @@ impl StreamSession {
                 metadata.audio_codec,
                 metadata.movie_title,
                 hot_ready,
-                hot_start_chunks
+                hot_start_chunks,
+                pinned_head_count,
+                pinned_tail_count
             ),
         );
 
@@ -353,11 +363,12 @@ impl StreamSession {
         if hot_ready {
             if session.inner.metadata.is_seekable && session.inner.metadata.range_verified {
                 if let Some(total) = total_opt {
-                    let max_idx = (total.saturating_sub(1)) / csz;
+                    let mut pinned_indices = pinned_head;
+                    pinned_indices.extend(pinned_tail);
+                    session
+                        .prefetch_pinned_chunks(&pinned_indices, total, csz, HOT_START_PIN_WAIT)
+                        .await;
                     session.ensure_prefetch_running(0, total, csz, permits);
-                    if max_idx > 0 {
-                        session.spawn_pinned_tail_chunk(max_idx, total, csz);
-                    }
                 }
             } else {
                 session.ensure_sequential_feeder();
@@ -605,6 +616,21 @@ impl StreamSession {
         self.inner.playhead_byte.load(Ordering::Relaxed)
     }
 
+    pub fn is_metadata_head_or_tail_offset(&self, start: u64) -> bool {
+        let Some(total) = self.inner.metadata.content_length.filter(|&v| v > 0) else {
+            return false;
+        };
+        if start >= total {
+            return false;
+        }
+        let ph = self.inner.playhead_byte.load(Ordering::Relaxed);
+        let in_head_while_playing_far =
+            start < PINNED_HEAD_BYTES && ph >= METADATA_EPOCH_GUARD_DISTANCE;
+        let in_tail_while_playing_far = total.saturating_sub(start) <= PINNED_TAIL_BYTES
+            && ph.saturating_add(METADATA_EPOCH_GUARD_DISTANCE) < total;
+        in_head_while_playing_far || in_tail_while_playing_far
+    }
+
     fn effective_ahead_chunks(&self) -> u64 {
         if self.inner.hot_start_enabled && !self.inner.reading_started.load(Ordering::Relaxed) {
             self.inner.hot_start_chunks
@@ -684,10 +710,10 @@ impl StreamSession {
         if self.is_cancelled() {
             return Err(StreamError::Cancelled);
         }
-        if let ReadRole::Playback { epoch } = role {
-            if !self.is_playback_epoch_current(epoch) {
-                return Err(StreamError::Cancelled);
-            }
+        if let ReadRole::Playback { epoch } = role
+            && !self.is_playback_epoch_current(epoch)
+        {
+            return Err(StreamError::Cancelled);
         }
         if !self.inner.metadata.range_verified || !self.inner.metadata.is_seekable {
             return Err(StreamError::NonSeekableResource);
@@ -723,9 +749,10 @@ impl StreamSession {
             let first = start / csz;
             let last = requested_end / csz;
             let cached = cache.is_range_cached(first, last);
-            let pinned = (first..=last).all(|idx| cache.is_pinned(idx))
-                && start.abs_diff(self.inner.playhead_byte.load(Ordering::Relaxed))
-                    > csz.saturating_mul(2);
+            let far_from_playhead = start
+                .abs_diff(self.inner.playhead_byte.load(Ordering::Relaxed))
+                > PINNED_HEAD_BYTES;
+            let pinned = cache.is_range_pinned(first, last) && far_from_playhead;
             (csz, cached, pinned)
         };
 
@@ -989,8 +1016,10 @@ impl StreamSession {
         if total == 0 || chunk_size == 0 {
             return;
         }
-        let min_keep_chunk = (playhead_start / chunk_size).saturating_sub(1);
+        let ph_chunk = playhead_start / chunk_size;
         let mut cache = self.inner.cache.lock().unwrap_or_else(|e| e.into_inner());
+        let cushion_chunks = cache.back_cushion_chunks();
+        let min_keep_chunk = ph_chunk.saturating_sub(cushion_chunks);
         if min_keep_chunk > 0 {
             cache.evict_past_window(min_keep_chunk);
             self.inner.metrics.set_buffered_bytes(cache.current_bytes());
@@ -1237,14 +1266,53 @@ impl StreamSession {
         inflight.remove(&idx);
     }
 
-    fn spawn_pinned_tail_chunk(&self, idx: u64, total: u64, chunk_size: u64) {
-        if self.is_cancelled() {
+    async fn prefetch_pinned_chunks(
+        &self,
+        indices: &[u64],
+        total: u64,
+        chunk_size: u64,
+        wait_budget: Duration,
+    ) {
+        let mut handles = Vec::with_capacity(indices.len());
+        for &idx in indices {
+            if self.is_cancelled() {
+                break;
+            }
+            if let Some(handle) = self.spawn_pinned_chunk(idx, total, chunk_size) {
+                handles.push(handle);
+            }
+        }
+        if handles.is_empty() {
             return;
+        }
+        let mut cancel_rx = self.inner.cancel_rx.clone();
+        let wait_all = async move {
+            for handle in handles {
+                let _ = handle.await;
+            }
+        };
+        let _ = tokio::time::timeout(wait_budget, async {
+            tokio::select! {
+                _ = cancel_rx.changed() => {}
+                _ = wait_all => {}
+            }
+        })
+        .await;
+    }
+
+    fn spawn_pinned_chunk(
+        &self,
+        idx: u64,
+        total: u64,
+        chunk_size: u64,
+    ) -> Option<tokio::task::JoinHandle<()>> {
+        if self.is_cancelled() {
+            return None;
         }
         {
             let cache = self.inner.cache.lock().unwrap_or_else(|e| e.into_inner());
             if cache.contains_chunk(idx) || cache.current_bytes() >= cache.max_bytes() {
-                return;
+                return None;
             }
         }
         {
@@ -1254,46 +1322,46 @@ impl StreamSession {
                 .lock()
                 .unwrap_or_else(|e| e.into_inner());
             if !inflight.insert(idx) {
-                return;
+                return None;
             }
         }
         let Some(c_start) = idx.checked_mul(chunk_size) else {
             self.release_inflight(idx);
-            return;
+            return None;
         };
         let c_end = c_start.saturating_add(chunk_size - 1).min(total - 1);
         let Ok(range) = ByteRange::new(c_start, c_end) else {
             self.release_inflight(idx);
-            return;
+            return None;
         };
         let session = self.clone();
         let local_cancel = self.inner.cancel_rx.clone();
         let mut main_cancel = self.inner.cancel_rx.clone();
-        tokio::spawn(async move {
+        Some(tokio::spawn(async move {
             if !*main_cancel.borrow() {
                 let res = tokio::select! {
                     _ = main_cancel.changed() => Err(StreamError::Cancelled),
                     r = session.fetch_validated_range_with_retry(range, total, &local_cancel, true) => r,
                 };
-                if let Ok(bytes) = res {
-                    if !*main_cancel.borrow() {
-                        let mut cache = session
-                            .inner
-                            .cache
-                            .lock()
-                            .unwrap_or_else(|e| e.into_inner());
-                        cache.insert_chunk(idx, bytes);
-                        session
-                            .inner
-                            .metrics
-                            .set_buffered_bytes(cache.current_bytes());
-                        let ph = session.inner.playhead_byte.load(Ordering::Relaxed);
-                        session.update_window_metrics(&cache, ph, total);
-                    }
+                if let Ok(bytes) = res
+                    && !*main_cancel.borrow()
+                {
+                    let mut cache = session
+                        .inner
+                        .cache
+                        .lock()
+                        .unwrap_or_else(|e| e.into_inner());
+                    cache.insert_chunk(idx, bytes);
+                    session
+                        .inner
+                        .metrics
+                        .set_buffered_bytes(cache.current_bytes());
+                    let ph = session.inner.playhead_byte.load(Ordering::Relaxed);
+                    session.update_window_metrics(&cache, ph, total);
                 }
             }
             session.release_inflight(idx);
-        });
+        }))
     }
 
     async fn fetch_validated_range_with_retry(
@@ -1374,10 +1442,10 @@ impl StreamSession {
                                 range.start, range.end, got_start, got_end
                             )));
                         }
-                        if let Some(t) = got_total {
-                            if t != expected_total {
-                                return Err(StreamError::ValidatorChanged);
-                            }
+                        if let Some(t) = got_total
+                            && t != expected_total
+                        {
+                            return Err(StreamError::ValidatorChanged);
                         }
                         if (resp.body.len() as u64) != expected_len {
                             return Err(StreamError::MalformedContentRange(
@@ -1439,19 +1507,17 @@ impl StreamSession {
     }
 
     fn verify_validators(&self, headers: &http::HeaderMap) -> Result<(), StreamError> {
-        if let Some(expected_etag) = &self.inner.metadata.etag {
-            if let Some(got_etag) = header_string(headers, http::header::ETAG) {
-                if &got_etag != expected_etag {
-                    return Err(StreamError::ValidatorChanged);
-                }
-            }
+        if let Some(expected_etag) = &self.inner.metadata.etag
+            && let Some(got_etag) = header_string(headers, http::header::ETAG)
+            && &got_etag != expected_etag
+        {
+            return Err(StreamError::ValidatorChanged);
         }
-        if let Some(expected_lm) = &self.inner.metadata.last_modified {
-            if let Some(got_lm) = header_string(headers, http::header::LAST_MODIFIED) {
-                if &got_lm != expected_lm {
-                    return Err(StreamError::ValidatorChanged);
-                }
-            }
+        if let Some(expected_lm) = &self.inner.metadata.last_modified
+            && let Some(got_lm) = header_string(headers, http::header::LAST_MODIFIED)
+            && &got_lm != expected_lm
+        {
+            return Err(StreamError::ValidatorChanged);
         }
         Ok(())
     }
@@ -1531,16 +1597,15 @@ impl StreamSession {
                 return;
             }
 
-            if session.inner.sequential_total_known.load(Ordering::Acquire) == 0 {
-                if let Some(len) = header_string(&stream_resp.headers, http::header::CONTENT_LENGTH)
+            if session.inner.sequential_total_known.load(Ordering::Acquire) == 0
+                && let Some(len) = header_string(&stream_resp.headers, http::header::CONTENT_LENGTH)
                     .and_then(|s| s.trim().parse::<u64>().ok())
                     .filter(|&v| v > 0)
-                {
-                    session
-                        .inner
-                        .sequential_total_known
-                        .store(len, Ordering::Release);
-                }
+            {
+                session
+                    .inner
+                    .sequential_total_known
+                    .store(len, Ordering::Release);
             }
 
             let csz = {
@@ -1660,7 +1725,8 @@ impl StreamSession {
                     }
                     let ph = session.inner.playhead_byte.load(Ordering::Relaxed);
                     let ph_chunk = ph / (csz as u64);
-                    cache.evict_past_window(ph_chunk.saturating_sub(32));
+                    let cushion = cache.back_cushion_chunks();
+                    cache.evict_past_window(ph_chunk.saturating_sub(cushion));
                     let total_buf = cache.current_bytes().saturating_add(staging.1.len() as u64);
                     session.inner.metrics.set_buffered_bytes(total_buf);
                     let ahead = cache
@@ -1721,10 +1787,10 @@ impl StreamSession {
         if len == 0 {
             return Ok(Bytes::new());
         }
-        if let Some(total) = self.sequential_total_bytes() {
-            if start >= total {
-                return Err(StreamError::RangeNotSatisfiable);
-            }
+        if let Some(total) = self.sequential_total_bytes()
+            && start >= total
+        {
+            return Err(StreamError::RangeNotSatisfiable);
         }
         let pos_now = self.inner.sequential_write_pos.load(Ordering::Acquire);
         if start > pos_now.saturating_add(16 * 1024 * 1024) {
@@ -1783,7 +1849,8 @@ impl StreamSession {
                         Err(StreamError::NonSeekableResource)
                     } else {
                         let ph_chunk = start / csz;
-                        cache.evict_past_window(ph_chunk.saturating_sub(32));
+                        let cushion = cache.back_cushion_chunks();
+                        cache.evict_past_window(ph_chunk.saturating_sub(cushion));
                         let total_buf =
                             cache.current_bytes().saturating_add(staging.1.len() as u64);
                         self.inner.metrics.set_buffered_bytes(total_buf);

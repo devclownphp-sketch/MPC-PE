@@ -76,36 +76,35 @@ async fn spawn_mock_server(behavior: MockBehavior) -> SocketAddr {
                 let svc = service_fn(move |req: Request<Incoming>| {
                     let b = b.clone();
                     async move {
-                        if let Some(auth) = req.headers().get(http::header::AUTHORIZATION) {
-                            if let Ok(s) = auth.to_str() {
-                                b.observed_auth_headers.lock().await.push(s.to_string());
-                            }
+                        if let Some(auth) = req.headers().get(http::header::AUTHORIZATION)
+                            && let Ok(s) = auth.to_str()
+                        {
+                            b.observed_auth_headers.lock().await.push(s.to_string());
                         }
 
-                        if let Some(target) = &b.redirect_to {
-                            if req.uri().path() == "/redir" {
-                                return Ok::<_, Infallible>(
-                                    Response::builder()
-                                        .status(StatusCode::FOUND)
-                                        .header(http::header::LOCATION, target.as_str())
-                                        .body(Full::new(Bytes::new()))
-                                        .expect("resp"),
-                                );
-                            }
+                        if let Some(target) = &b.redirect_to
+                            && req.uri().path() == "/redir"
+                        {
+                            return Ok::<_, Infallible>(
+                                Response::builder()
+                                    .status(StatusCode::FOUND)
+                                    .header(http::header::LOCATION, target.as_str())
+                                    .body(Full::new(Bytes::new()))
+                                    .expect("resp"),
+                            );
                         }
 
                         let remaining_503 = b.fail_503_count.load(Ordering::SeqCst);
                         if remaining_503 > 0
                             && *req.method() == Method::GET
                             && req.headers().contains_key(http::header::RANGE)
+                            && b.fail_503_count.fetch_sub(1, Ordering::SeqCst) > 0
                         {
-                            if b.fail_503_count.fetch_sub(1, Ordering::SeqCst) > 0 {
-                                return Ok(Response::builder()
-                                    .status(StatusCode::SERVICE_UNAVAILABLE)
-                                    .header(http::header::RETRY_AFTER, "0")
-                                    .body(Full::new(Bytes::new()))
-                                    .expect("resp"));
-                            }
+                            return Ok(Response::builder()
+                                .status(StatusCode::SERVICE_UNAVAILABLE)
+                                .header(http::header::RETRY_AFTER, "0")
+                                .body(Full::new(Bytes::new()))
+                                .expect("resp"));
                         }
 
                         let etag = b.etag.lock().await.clone();

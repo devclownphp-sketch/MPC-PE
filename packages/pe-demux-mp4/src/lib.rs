@@ -372,16 +372,17 @@ fn parse_stsd(p: &[u8], tr: &mut Mp4Track) {
     };
     tr.codec = hdr.fourcc.as_ascii_lossy();
     let entry_start = 16usize;
-    if tr.kind == TrackKind::Video && p.len() >= entry_start + 28 {
-        if let (Some(w), Some(h)) = (
+    if tr.kind == TrackKind::Video
+        && p.len() >= entry_start + 28
+        && let (Some(w), Some(h)) = (
             read_u16_be(p, entry_start + 24),
             read_u16_be(p, entry_start + 26),
-        ) {
-            if w > 0 && h > 0 {
-                tr.width = Some(u32::from(w));
-                tr.height = Some(u32::from(h));
-            }
-        }
+        )
+        && w > 0
+        && h > 0
+    {
+        tr.width = Some(u32::from(w));
+        tr.height = Some(u32::from(h));
     } else if tr.kind == TrackKind::Audio && p.len() >= entry_start + 28 {
         tr.channels = read_u16_be(p, entry_start + 16);
         if let Some(sr_fp) = read_u32_be(p, entry_start + 24) {

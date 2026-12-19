@@ -942,6 +942,11 @@ public:
 	int m_activeScannedIdx = -1;
 	bool m_bNearEndPromptShown = false;
 	bool m_bOpenStreamQueueQueued = false;
+	HANDLE m_hPeIpcProc = nullptr;
+	HANDLE m_hPeIpcStdin = nullptr;
+	CStringW m_strPeIpcAddr;
+	CStringW m_strPeIpcToken;
+	REFERENCE_TIME m_rtLastAutoSkipTarget = -1;
 
 	void QueueCoalescedStreamSeek(REFERENCE_TIME rtSeekTo);
 	void OpenStreamDialog(int initialMode);
@@ -966,6 +971,19 @@ public:
 	bool QueryActiveStreamMetrics(StreamMetricsInfo& outMetrics);
 	bool SetActiveStreamBandwidthLimit(ULONGLONG bytesPerSec);
 	ULONGLONG GetActiveDurationSeconds() const;
+	void ShowPeCommandPalette();
+	void ShowPeStatsOverlay();
+	void ApplyPeThemePresetLive(int mode);
+	void ApplyPeAudioDspLive();
+	void ApplyPeShaderPresetById(const char* presetKey, bool showOsd);
+	void ApplySmartAutoProfileOnLoad();
+	bool TrySkipChapterWithPeChapters(REFERENCE_TIME rtNow, REFERENCE_TIME rtDur, bool isManual);
+	bool SetActiveStreamQuality(const CStringW& mode);
+	void ExportLosslessAbClip();
+	void CleanOrResyncSubtitleFile(bool stripSdh, double srcFps, double dstFps);
+	void SyncPeIpcServerState();
+	void StopPeIpcServer();
+	void ExecutePePaletteAction(const CStringW& actionId);
 
 	afx_msg void OnFileOpenQuick();
 	afx_msg void OnFileOpenMedia();

@@ -75,14 +75,14 @@ BEGIN
     BEGIN
         BLOCK "040904b0"
         BEGIN
-            VALUE "Comments", "MPC-BE Shell Extension"
+            VALUE "Comments", "MPC-PE Shell Extension"
             VALUE "CompanyName", MPC_COMP_NAME_STR
-            VALUE "FileDescription", "MPC-BE Shell Extension"
+            VALUE "FileDescription", "MPC-PE Shell Extension"
             VALUE "FileVersion", MPC_VERSION_FULL_STR
             VALUE "InternalName", "MPCBEShellExt"
             VALUE "LegalCopyright", MPC_COPYRIGHT_STR
             VALUE "OriginalFilename", "MPCBEShellExt.dll"
-            VALUE "ProductName", "MPC-BE Shell Extension"
+            VALUE "ProductName", "MPC-PE Shell Extension"
             VALUE "ProductVersion", MPC_VERSION_STR
         END
     END

@@ -314,42 +314,40 @@ pub async fn probe_resource(
                 cancel_rx,
             )
             .await
+            && plain_resp.status == StatusCode::OK
         {
-            if plain_resp.status == StatusCode::OK {
-                let plain_url = plain_resp.final_url.clone();
-                let plain_allow = allow_sensitive && same_origin(url, &plain_url);
-                let content_length =
-                    parse_content_length(&plain_resp.headers).or(head_content_length);
-                let content_type = header_string(&plain_resp.headers, http::header::CONTENT_TYPE)
-                    .or(head_content_type);
-                let etag = header_string(&plain_resp.headers, http::header::ETAG).or(head_etag);
-                let last_modified = header_string(&plain_resp.headers, http::header::LAST_MODIFIED)
-                    .or(head_last_modified);
-                let disp_name = parse_content_disposition_filename(&plain_resp.headers)
-                    .or(head_display_filename.clone());
-                return Ok(ResourceMetadata {
-                    final_url_redacted: crate::url_policy::redact_url(&plain_url),
-                    content_length,
-                    content_type,
-                    accept_ranges_bytes: false,
-                    range_verified: false,
-                    is_seekable: false,
-                    etag,
-                    last_modified,
-                    container_format: None,
-                    duration_seconds: None,
-                    video_codec: None,
-                    audio_codec: None,
-                    video_width: None,
-                    video_height: None,
-                    movie_title: None,
-                    display_filename: disp_name,
-                    audio_tracks: Vec::new(),
-                    subtitle_tracks: Vec::new(),
-                    final_url: plain_url,
-                    allow_sensitive_headers: plain_allow,
-                });
-            }
+            let plain_url = plain_resp.final_url.clone();
+            let plain_allow = allow_sensitive && same_origin(url, &plain_url);
+            let content_length = parse_content_length(&plain_resp.headers).or(head_content_length);
+            let content_type = header_string(&plain_resp.headers, http::header::CONTENT_TYPE)
+                .or(head_content_type);
+            let etag = header_string(&plain_resp.headers, http::header::ETAG).or(head_etag);
+            let last_modified = header_string(&plain_resp.headers, http::header::LAST_MODIFIED)
+                .or(head_last_modified);
+            let disp_name = parse_content_disposition_filename(&plain_resp.headers)
+                .or(head_display_filename.clone());
+            return Ok(ResourceMetadata {
+                final_url_redacted: crate::url_policy::redact_url(&plain_url),
+                content_length,
+                content_type,
+                accept_ranges_bytes: false,
+                range_verified: false,
+                is_seekable: false,
+                etag,
+                last_modified,
+                container_format: None,
+                duration_seconds: None,
+                video_codec: None,
+                audio_codec: None,
+                video_width: None,
+                video_height: None,
+                movie_title: None,
+                display_filename: disp_name,
+                audio_tracks: Vec::new(),
+                subtitle_tracks: Vec::new(),
+                final_url: plain_url,
+                allow_sensitive_headers: plain_allow,
+            });
         }
     }
 

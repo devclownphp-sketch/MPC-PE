@@ -46,6 +46,7 @@
 #include "PPageOSD.h"
 #include "PPageWindowSize.h"
 #include "PPageMisc.h"
+#include "PPageMpcPe.h"
 #include "PPageCapture.h"
 #include <ExtLib/ui/TreePropSheet/TreePropSheet.h>
 
@@ -99,8 +100,17 @@ private:
 	CPPageExternalFilters m_externalfilters;
 	CPPageFiltersPriority m_filterspriority;
 	CPPageMisc            m_misc;
+	CPPageMpcPe           m_mpcpe;
+	CEdit                 m_searchEdit;
+	CListBox              m_searchList;
+	HMODULE               m_hPeFfi = nullptr;
+	std::vector<UINT>     m_searchPageIds;
+	std::vector<UINT>     m_searchControlIds;
 
 	CTreeCtrl* CreatePageTreeObject();
+	void EnsurePeFfiLoaded();
+	void UpdateOptionsSearchResults();
+	void ActivateSearchResult(int sel, bool closeSearch);
 
 public:
 	CPPageSheet(LPCWSTR pszCaption, CWnd* pParentWnd, UINT idPage = 0);
@@ -112,6 +122,10 @@ protected:
 	DECLARE_MESSAGE_MAP()
 public:
 	virtual BOOL OnInitDialog();
+	virtual BOOL PreTranslateMessage(MSG* pMsg);
 	afx_msg HBRUSH OnCtlColor(CDC* pDC, CWnd* pWnd, UINT nCtlColor);
 	afx_msg BOOL OnEraseBkgnd(CDC* pDC);
+	afx_msg void OnEnChangeOptionsSearch();
+	afx_msg void OnLbnSelChangeOptionsSearch();
+	afx_msg void OnLbnDblClkOptionsSearch();
 };

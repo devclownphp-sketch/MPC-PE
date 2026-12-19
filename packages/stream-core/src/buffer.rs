@@ -2,6 +2,54 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use bytes::Bytes;
 
+use crate::container_probe::{PINNED_HEAD_BYTES, PINNED_TAIL_BYTES};
+
+pub const MAX_BACK_CUSHION_BYTES: u64 = 64 * 1024 * 1024;
+
+pub fn compute_pinned_chunks(
+    total: u64,
+    chunk_size: u64,
+    max_buffer_bytes: u64,
+) -> (Vec<u64>, Vec<u64>) {
+    if total == 0 {
+        return (Vec::new(), Vec::new());
+    }
+    let csz = chunk_size.max(1);
+    let max_idx = (total - 1) / csz;
+    let total_chunks = max_idx.saturating_add(1);
+    let max_cache_chunks = (max_buffer_bytes / csz).max(1);
+
+    let head_budget = PINNED_HEAD_BYTES.min(max_buffer_bytes / 4).max(csz);
+    let tail_budget = PINNED_TAIL_BYTES.min(max_buffer_bytes / 8).max(csz);
+
+    let head_count = head_budget
+        .div_ceil(csz)
+        .min(total_chunks)
+        .min(max_cache_chunks);
+    let head: Vec<u64> = (0..head_count).collect();
+
+    if head_count >= total_chunks || max_cache_chunks <= 1 {
+        return (head, Vec::new());
+    }
+
+    let remaining_slots = max_cache_chunks.saturating_sub(head_count);
+    if remaining_slots == 0 {
+        return (head, Vec::new());
+    }
+
+    let tail_byte_start = total.saturating_sub(tail_budget);
+    let mut tail_first = tail_byte_start / csz;
+    if tail_first < head_count {
+        tail_first = head_count;
+    }
+    let tail_max_count = max_idx.saturating_sub(tail_first).saturating_add(1);
+    if tail_max_count > remaining_slots {
+        tail_first = max_idx.saturating_sub(remaining_slots.saturating_sub(1));
+    }
+    let tail: Vec<u64> = (tail_first..=max_idx).collect();
+    (head, tail)
+}
+
 struct CacheEntry {
     data: Bytes,
     last_access_seq: u64,
@@ -52,6 +100,19 @@ impl BoundedChunkCache {
 
     pub fn is_pinned(&self, index: u64) -> bool {
         self.pinned_chunks.contains(&index)
+    }
+
+    pub fn is_range_pinned(&self, first_chunk: u64, last_chunk: u64) -> bool {
+        if first_chunk > last_chunk {
+            return true;
+        }
+        (first_chunk..=last_chunk).all(|idx| self.pinned_chunks.contains(&idx))
+    }
+
+    pub fn back_cushion_chunks(&self) -> u64 {
+        let cushion_bytes = MAX_BACK_CUSHION_BYTES.min(self.max_bytes / 16);
+        let csz = self.chunk_size.max(1);
+        (cushion_bytes / csz).max(1)
     }
 
     pub fn get_chunk(&mut self, index: u64) -> Option<Bytes> {
