@@ -355,7 +355,7 @@ BEGIN_MESSAGE_MAP(CStreamDlg, CResizableDialog)
 	ON_BN_CLICKED(IDC_STREAM_HUD_BUF, OnBnClickedHudToggle)
 	ON_BN_CLICKED(IDC_STREAM_HUD_ALL, OnBnClickedHudSelectAll)
 	ON_BN_CLICKED(IDC_STREAM_HUD_HIDE, OnBnClickedHudHideAll)
-	ON_BN_CLICKED(IDC_STREAM_SEEK_KEYFRAME_CHK, OnBnClickedSeekKeyframeToggle)
+	ON_BN_CLICKED(IDC_STREAM_SEEK_OPEN_OPTS_BTN, OnBnClickedSeekOpenOptions)
 	ON_BN_CLICKED(IDC_STREAM_SEEK_APPLY_BTN, OnBnClickedSeekApply)
 	ON_CBN_SELCHANGE(IDC_STREAM_THEME_COMBO, OnCbnSelChangeTheme)
 	ON_CBN_SELCHANGE(IDC_STREAM_HEADROOM_COMBO, OnCbnSelChangeEstimate)
@@ -551,14 +551,9 @@ void CStreamDlg::SetPanelMode(PanelMode mode)
 		IDC_STREAM_HUD_HIDE,
 		IDC_STREAM_SEEK_HDR,
 		IDC_STREAM_SEEK_SMALL_LBL,
-		IDC_STREAM_SEEK_SMALL_EDIT,
-		IDC_STREAM_SEEK_MED_LBL,
-		IDC_STREAM_SEEK_MED_EDIT,
-		IDC_STREAM_SEEK_LARGE_LBL,
-		IDC_STREAM_SEEK_LARGE_EDIT,
+		IDC_STREAM_SEEK_OPEN_OPTS_BTN,
 		IDC_STREAM_SEEK_COALESCE_LBL,
 		IDC_STREAM_SEEK_COALESCE_EDIT,
-		IDC_STREAM_SEEK_KEYFRAME_CHK,
 		IDC_STREAM_SEEK_APPLY_BTN,
 		IDC_STREAM_THEME_LABEL,
 		IDC_STREAM_THEME_COMBO,
@@ -1456,44 +1451,28 @@ void CStreamDlg::SyncSeekControlsFromSettings()
 		CStringW out;
 		const double secs = static_cast<double>(std::max(ms, 100)) / 1000.0;
 		if (std::fabs(secs - std::round(secs)) < 0.001) {
-			out.Format(L"%.0f", secs);
+			out.Format(L"%.0fs", secs);
 		} else {
-			out.Format(L"%.1f", secs);
+			out.Format(L"%.1fs", secs);
 		}
 		return out;
 	};
-	SetDlgItemTextW(IDC_STREAM_SEEK_SMALL_EDIT, formatSecs(s.nJumpDistS));
-	SetDlgItemTextW(IDC_STREAM_SEEK_MED_EDIT, formatSecs(s.nJumpDistM));
-	SetDlgItemTextW(IDC_STREAM_SEEK_LARGE_EDIT, formatSecs(s.nJumpDistL));
+	CStringW summary;
+	summary.Format(
+		L"Small: %s | Medium: %s | Large: %s | Fast seek: %s",
+		formatSecs(s.nJumpDistS).GetString(),
+		formatSecs(s.nJumpDistM).GetString(),
+		formatSecs(s.nJumpDistL).GetString(),
+		s.fFastSeek ? L"ON" : L"OFF");
+	SetDlgItemTextW(IDC_STREAM_SEEK_SMALL_LBL, summary);
 	CStringW delayStr;
 	delayStr.Format(L"%d", std::clamp(s.nStreamSeekCoalesceMs, 0, 500));
 	SetDlgItemTextW(IDC_STREAM_SEEK_COALESCE_EDIT, delayStr);
-	if (auto* pBtn = static_cast<CButton*>(GetDlgItem(IDC_STREAM_SEEK_KEYFRAME_CHK))) {
-		pBtn->SetCheck(s.fFastSeek ? BST_CHECKED : BST_UNCHECKED);
-	}
 }
 
 void CStreamDlg::ApplySeekSettingsFromControls()
 {
 	CAppSettings& s = AfxGetAppSettings();
-	auto parseSecsToMs = [this](UINT id, int fallbackMs) -> int {
-		CStringW txt;
-		GetDlgItemTextW(id, txt);
-		txt.Trim();
-		if (txt.IsEmpty()) {
-			return fallbackMs;
-		}
-		wchar_t* endPtr = nullptr;
-		const double val = std::wcstod(txt.GetString(), &endPtr);
-		if (endPtr == txt.GetString() || !std::isfinite(val)) {
-			return fallbackMs;
-		}
-		const double clamped = std::clamp(val, 0.1, 3600.0);
-		return static_cast<int>(std::llround(clamped * 1000.0));
-	};
-	s.nJumpDistS = parseSecsToMs(IDC_STREAM_SEEK_SMALL_EDIT, s.nJumpDistS);
-	s.nJumpDistM = parseSecsToMs(IDC_STREAM_SEEK_MED_EDIT, s.nJumpDistM);
-	s.nJumpDistL = parseSecsToMs(IDC_STREAM_SEEK_LARGE_EDIT, s.nJumpDistL);
 	CStringW delayTxt;
 	GetDlgItemTextW(IDC_STREAM_SEEK_COALESCE_EDIT, delayTxt);
 	delayTxt.Trim();
@@ -1501,14 +1480,20 @@ void CStreamDlg::ApplySeekSettingsFromControls()
 		const int delayMs = _wtoi(delayTxt.GetString());
 		s.nStreamSeekCoalesceMs = std::clamp(delayMs, 0, 500);
 	}
-	if (auto* pBtn = static_cast<CButton*>(GetDlgItem(IDC_STREAM_SEEK_KEYFRAME_CHK))) {
-		s.fFastSeek = (pBtn->GetCheck() == BST_CHECKED);
-	}
+	s.SaveSettings();
 	SyncSeekControlsFromSettings();
 	CStringW logMsg;
-	logMsg.Format(L"seek_settings small_ms=%d med_ms=%d large_ms=%d coalesce_ms=%d fast_seek=%d",
+	logMsg.Format(L"seek_settings_synced small_ms=%d med_ms=%d large_ms=%d coalesce_ms=%d fast_seek=%d",
 		s.nJumpDistS, s.nJumpDistM, s.nJumpDistL, s.nStreamSeekCoalesceMs, s.fFastSeek ? 1 : 0);
 	StreamLogger::LogAction(L"dialog", logMsg);
+}
+
+void CStreamDlg::OnBnClickedSeekOpenOptions()
+{
+	if (m_pMainFrame && ::IsWindow(m_pMainFrame->m_hWnd)) {
+		m_pMainFrame->PostMessageW(WM_COMMAND, ID_VIEW_OPTIONS);
+	}
+	EndDialog(IDCANCEL);
 }
 
 void CStreamDlg::OnBnClickedTabHud()
@@ -2127,6 +2112,7 @@ void CStreamDlg::ApplyPeThemePreset(int mode)
 		m_pMainFrame->FlyBarSetPos();
 		m_pMainFrame->Invalidate();
 	}
+	s.SaveSettings();
 	DarkTheme::RefreshTheme(GetSafeHwnd());
 	Invalidate();
 }

@@ -1901,6 +1901,7 @@
 #define IDC_STREAM_THEME_LABEL          22134
 #define IDC_STREAM_THEME_COMBO          22135
 #define IDC_STREAM_SUB_SEARCH_BTN       22136
+#define IDC_STREAM_SEEK_OPEN_OPTS_BTN   22137
 
 // Next default values for new objects
 //
@@ -1908,7 +1909,7 @@
 #ifndef APSTUDIO_READONLY_SYMBOLS
 #define _APS_NEXT_RESOURCE_VALUE        44107
 #define _APS_NEXT_COMMAND_VALUE         1206
-#define _APS_NEXT_CONTROL_VALUE         22137
+#define _APS_NEXT_CONTROL_VALUE         22138
 #define _APS_NEXT_SYMED_VALUE           24044
 #endif
 #endif

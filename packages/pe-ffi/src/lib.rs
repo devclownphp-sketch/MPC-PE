@@ -16,7 +16,7 @@ use pe_types::{
     avg_bitrate_mbps,
 };
 
-const VERSION_C: &[u8] = concat!("1.9.3.2.1", "\0").as_bytes();
+const VERSION_C: &[u8] = concat!("1.9.3.2.2", "\0").as_bytes();
 const PRODUCT_C: &[u8] = concat!("MPC-PE (Pink Edition)", "\0").as_bytes();
 const MAX_FFI_DITHER_CHANNELS: usize = 32;
 const MAX_FFI_DITHER_SAMPLES: usize = 16 * 1024 * 1024;
@@ -32,7 +32,7 @@ pub struct PeDitherHandle {
 
 #[unsafe(no_mangle)]
 pub extern "C" fn pe_version_utf8() -> *const c_char {
-    debug_assert_eq!(CURRENT_VERSION, "1.9.3.2.1");
+    debug_assert_eq!(CURRENT_VERSION, "1.9.3.2.2");
     VERSION_C.as_ptr() as *const c_char
 }
 

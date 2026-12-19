@@ -153,6 +153,7 @@ public:
 	afx_msg void OnBnClickedHudSelectAll();
 	afx_msg void OnBnClickedHudHideAll();
 	afx_msg void OnBnClickedSeekApply();
+	afx_msg void OnBnClickedSeekOpenOptions();
 	afx_msg void OnBnClickedSeekKeyframeToggle();
 	afx_msg void OnCbnSelChangeTheme();
 	afx_msg void OnCbnSelChangeEstimate();

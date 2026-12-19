@@ -1,10 +1,11 @@
-# MPC-PE (Pink Edition) `1.9.3.2.1-beta` — **Beta Development Branch** (`@code_ec`)
+# MPC-PE (Pink Edition) `1.9.3.2.2-beta` — **Beta Development Branch (`beta`)** (`@code_ec`)
 
-> **Branch Role:** Active **Beta (`beta`)** workspace for **MPC-PE (Pink Edition)** — a feature-rich multi-platform pure-Rust media player (formerly *MPC-BE Stream / Stream Core*), targeting milestone `x.x.x.2.5`. Stable verified releases live on **`main`** (`MPC-BE-Stream-Complete`).
+> **Branch Role:** Active **Beta (`beta`)** development workspace for **MPC-PE (Pink Edition)** — testing new Rust modules, speed fixes, and features before promotion to **`main`** (`MPC-BE-Stream-Complete`).
 
-**Version Format:** `1.9.3.2.1-beta` (`1.9.3` = upstream MPC-BE base version, updated only when upstream MPC-BE updates; `.2.1` = `@code_ec` MPC-PE version advancing toward `x.x.x.2.5`)  
+**Version Format:** `1.9.3.2.2-beta` (`1.9.3` = upstream MPC-BE base version; `.2.2` = `@code_ec` **MPC-PE** Beta advancing toward `x.x.x.2.5`)  
 **Author & Publisher:** **@code_ec** ([https://t.me/code_ec](https://t.me/code_ec))  
-**Portable Release:** [install/MPC-PE-Portable-Setup.exe](install/MPC-PE-Portable-Setup.exe) (`1.9.3.2.1-beta`, bundles verified `yt-dlp.exe` `2026.12.12`)
+**Repository:** [https://github.com/devclownphp-sketch/MPC-PE](https://github.com/devclownphp-sketch/MPC-PE)  
+**Beta Portable Release:** [install/MPC-PE-Portable-Setup.exe](install/MPC-PE-Portable-Setup.exe) (`1.9.3.2.2-beta`, bundles verified `yt-dlp.exe` `2026.12.12`)
 
 ---
 
@@ -80,15 +81,16 @@ Legend: `✅` Full Support &nbsp;|&nbsp; `⚠️` Partial / Caveats &nbsp;|&nbsp
 
 ## Quick Start & Build
 
-- **Current Pure-Rust Workspace (`packages/` — `11` Crates, `60/60` Tests, Strict `clippy -D warnings`):**
+- **Current Pure-Rust Workspace (`packages/` — `13` Crates, `67/67` Tests, Strict `clippy -D warnings`):**
   - `packages/pe-types/` (`#![forbid(unsafe_code)]`, zero deps) — shared `MPC-PE (Pink Edition)` brand constants, `ReferenceTime`, `FourCc`, HDR/color enums, and bitrate math.
   - `packages/pe-settings/` (`#![forbid(unsafe_code)]`) — atomic symlink-safe JSON settings store (`settings_load`/`settings_save` IPC).
   - `packages/pe-audiotools/` (`#![forbid(unsafe_code)]`, zero deps) — `SampleFormat`, PCM converters, TPDF `DitherInt16`, `BassRedirect`, and ITU downmix `Mixer`.
   - `packages/pe-subtitles/` (`#![forbid(unsafe_code)]`) — BOM/UTF-16 decoder, SRT/WebVTT/SSA/ASS parser & `O(log N + K)` cue scheduler.
-  - `packages/pe-hls/` (`#![forbid(unsafe_code)]`) — HLS `.m3u8` master/media parser, HDR `VIDEO-RANGE`, strict HTTP/HTTPS URI resolver (`parse_hls` IPC).
+  - `packages/pe-hls/` (`#![forbid(unsafe_code)]`) — HLS `.m3u8` + MPEG-DASH `.mpd` parser, HDR `VIDEO-RANGE`/CICP, strict HTTP/HTTPS URI resolver.
+  - `packages/pe-network/` & `packages/pe-installer/` (`#![forbid(unsafe_code)]`) — WebDAV/HTTP directory index & safe install-plan foundation.
   - `packages/pe-demux-mkv/`, `pe-demux-mp4/`, `pe-demux-mpeg/`, `pe-demux-avi/` (`#![forbid(unsafe_code)]`) — pure-Rust MKV/WebM, MP4/MOV (`co64`), MPEG-TS/M2TS, AVI/WAV/FLAC header readers.
   - `packages/pe-ffi/` (`cdylib` + `pe_ffi.h`) — `16` panic-guarded C-ABI exports, live-loaded in `AboutDlg.cpp`.
-  - `packages/stream-core/` (`#![forbid(unsafe_code)]`, `1.9.0`) — parallel streaming engine, `O(log N)` cache, multi-link scanner + `yt-dlp`, Ed25519 in-place auto-updater (`devclownphp-sketch/MPC-PE`).
+  - `packages/stream-core/` (`#![forbid(unsafe_code)]`, `2.0.0`) — parallel streaming engine, `AdaptiveBridge` HLS/DASH feeder, `O(log N)` cache, multi-link scanner + bundled `yt-dlp`, Ed25519 in-place auto-updater (`devclownphp-sketch/MPC-PE`).
 - **Launch Packaged Build:** Double-click `start-player.cmd`.
 - **Full Rebuild from Source (`Windows x64`, requires VS 2022 + Rust stable-msvc):**
   ```cmd

@@ -13,7 +13,7 @@ use pe_ffi::{
 fn ffi_brand_time_and_null_guards() {
     unsafe {
         let ver = CStr::from_ptr(pe_version_utf8()).to_str().unwrap();
-        assert_eq!(ver, "1.9.3.2.1");
+        assert_eq!(ver, "1.9.3.2.2");
         let name = CStr::from_ptr(pe_product_name_utf8()).to_str().unwrap();
         assert_eq!(name, "MPC-PE (Pink Edition)");
         assert_eq!(pe_pink_accent_rgb(), 0x00FF_5CA8);

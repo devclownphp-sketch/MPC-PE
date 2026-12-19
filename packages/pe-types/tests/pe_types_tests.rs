@@ -8,7 +8,7 @@ fn brand_identity_is_pink_edition() {
     assert_eq!(PRODUCT_NAME, "MPC-PE");
     assert_eq!(PRODUCT_EDITION, "Pink Edition");
     assert_eq!(PRODUCT_FULL_NAME, "MPC-PE (Pink Edition)");
-    assert_eq!(CURRENT_VERSION, "1.9.3.2.1");
+    assert_eq!(CURRENT_VERSION, "1.9.3.2.2");
     assert_eq!(PINK_ACCENT_RGB, (255, 92, 168));
     assert_eq!(PINK_ACCENT_HEX, "#FF5CA8");
 }

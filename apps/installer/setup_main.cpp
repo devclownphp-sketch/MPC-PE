@@ -556,7 +556,7 @@ static void CreateDesktopAndStartMenuShortcuts(const fs::path& targetDir)
             playerExe,
             targetDir,
             L"",
-            L"MPC-PE 1.9.3.2.1 (Pink Edition) (@code_ec)"
+            L"MPC-PE 1.9.3.2.2 (Pink Edition) (@code_ec)"
         );
     }
     if (!programsDir.empty()) {
@@ -566,7 +566,7 @@ static void CreateDesktopAndStartMenuShortcuts(const fs::path& targetDir)
             playerExe,
             targetDir,
             L"",
-            L"MPC-PE 1.9.3.2.1 (Pink Edition) (@code_ec)"
+            L"MPC-PE 1.9.3.2.2 (Pink Edition) (@code_ec)"
         );
         std::error_code ec;
         if (fs::exists(uninstExe, ec)) {
@@ -591,8 +591,8 @@ static void RegisterUninstallEntry(const fs::path& targetDir)
 
     const std::wstring uninstCmd = L"\"" + uninstExe.wstring() + L"\" --uninstall --dir \"" + targetDir.wstring() + L"\"";
     const std::wstring key = L"Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\MPC-PE Pink Edition";
-    SetRegSz(HKEY_CURRENT_USER, key, L"DisplayName", L"MPC-PE 1.9.3.2.1 (Pink Edition) (@code_ec)");
-    SetRegSz(HKEY_CURRENT_USER, key, L"DisplayVersion", L"1.9.3.2.1");
+    SetRegSz(HKEY_CURRENT_USER, key, L"DisplayName", L"MPC-PE 1.9.3.2.2 (Pink Edition) (@code_ec)");
+    SetRegSz(HKEY_CURRENT_USER, key, L"DisplayVersion", L"1.9.3.2.2");
     SetRegSz(HKEY_CURRENT_USER, key, L"Publisher", L"@code_ec (https://t.me/code_ec)");
     SetRegSz(HKEY_CURRENT_USER, key, L"URLInfoAbout", L"https://t.me/code_ec");
     SetRegSz(HKEY_CURRENT_USER, key, L"InstallLocation", targetDir.wstring());
@@ -916,8 +916,8 @@ static LRESULT CALLBACK WizardWndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM
         }
 
         const wchar_t* titleText = (PORTABLE_MODE != 0)
-            ? L"MPC-PE 1.9.3.2.1 — Pink Edition Portable Setup"
-            : L"MPC-PE 1.9.3.2.1 — Pink Edition Installer";
+            ? L"MPC-PE 1.9.3.2.2 — Pink Edition Portable Setup"
+            : L"MPC-PE 1.9.3.2.2 — Pink Edition Installer";
         HWND hTitle = CreateWindowExW(0, L"STATIC", titleText, WS_CHILD | WS_VISIBLE, 58, 14, 430, 24, hWnd, reinterpret_cast<HMENU>(IDC_WIZ_TITLE), g_wiz.hInst, nullptr);
         SendMessageW(hTitle, WM_SETFONT, reinterpret_cast<WPARAM>(g_wiz.hFontTitle), TRUE);
 
@@ -1119,8 +1119,8 @@ static int RunWizardUi()
     int sy = (GetSystemMetrics(SM_CYSCREEN) - h) / 2;
 
     const wchar_t* winTitle = (PORTABLE_MODE != 0)
-        ? L"MPC-PE 1.9.3.2.1 (Pink Edition) Portable Setup (@code_ec)"
-        : L"MPC-PE 1.9.3.2.1 (Pink Edition) Setup (@code_ec)";
+        ? L"MPC-PE 1.9.3.2.2 (Pink Edition) Portable Setup (@code_ec)"
+        : L"MPC-PE 1.9.3.2.2 (Pink Edition) Setup (@code_ec)";
 
     g_wiz.hWnd = CreateWindowExW(0, wc.lpszClassName, winTitle, style, sx, sy, w, h, nullptr, nullptr, g_wiz.hInst, nullptr);
     ShowWindow(g_wiz.hWnd, SW_SHOW);
@@ -1181,7 +1181,7 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR, int)
     if (help) {
         MessageBoxW(
             nullptr,
-            L"MPC-PE 1.9.3.2.1 (Pink Edition) Setup (@code_ec - https://t.me/code_ec)\n\n"
+            L"MPC-PE 1.9.3.2.2 (Pink Edition) Setup (@code_ec - https://t.me/code_ec)\n\n"
             L"GUI Wizard:\n"
             L"  Run without arguments for interactive wizard.\n\n"
             L"Silent CLI:\n"

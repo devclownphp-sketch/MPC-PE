@@ -1,6 +1,6 @@
 # MPC-PE (Pink Edition) — Changelog & Verification (`@code_ec`)
 
-**Version Scheme:** `1.9.3.2.1` (`beta` — `1.9.3` = upstream MPC-BE base; `.2.1` = `@code_ec` **MPC-PE — Pink Edition** progressing toward `x.x.x.2.5`)  
+**Version Scheme:** `1.9.3.2.2` (`beta` — `1.9.3` = upstream MPC-BE base; `.2.2` = `@code_ec` **MPC-PE — Pink Edition** progressing toward `x.x.x.2.5`)  
 **Author & Publisher:** **@code_ec** ([https://t.me/code_ec](https://t.me/code_ec))  
 **Base Attribution:** Built on open-source MPC-BE (`1.9.3`) by **aleksoid1978 & others** (MPC-BE, MPC Video Renderer, FFmpeg, Rust — GPLv3).
 
@@ -10,7 +10,8 @@
 
 | Release | Tag | Date | Channel | Upstream Base | Highlights |
 |---|---|---|---|---|---|
-| **MPC-PE 1.9.3.2.1 (Beta — Pink Edition)** | `1.9.3.2.1-beta` | 2026-12-19 | `beta` (`Pre-release`) | `1.9.3` | Selectable `Default Black / Pink Edition #FF5CA8 / White` live Theme switcher, DLNA `AVTransport:1` XML resolver + TV push + `cast_stop`, OpenSubtitles `sub_search` (`Sub Web`), `SEC-05` fixed (`0` `cmd.exe` in `setup_main.cpp`), synced `MPC-PE\MPC-PE-beta` & `MPC-BE-SC` |
+| **MPC-PE 1.9.3.2.2 (Beta — Pink Edition)** | `1.9.3.2.2-beta` | 2026-12-19 | `beta` (`Pre-release`) | `1.9.3` | Merged duplicate jump-distance & keyframe seek controls in `Ctrl+O → HUD / Seek` with single source of truth `Options (O) → Misc / Playback`, immediate `SaveSettings()`, live `sample-links-test.txt` (`7` playable / `1` dead `404`) |
+| **MPC-PE 1.9.3.2.1 (Beta — Pink Edition)** | `1.9.3.2.1-beta` | 2026-12-19 | `beta` (`History`) | `1.9.3` | Selectable `Default Black / Pink Edition #FF5CA8 / White` live Theme switcher, DLNA `AVTransport:1` XML resolver + TV push + `cast_stop`, OpenSubtitles `sub_search` (`Sub Web`), `SEC-05` fixed (`0` `cmd.exe` in `setup_main.cpp`), synced `MPC-PE\MPC-PE-beta` & `MPC-BE-SC` |
 | **MPC-PE 1.9.3.2.0 (Beta — Pink Edition)** | `1.9.3.2.0-beta` | 2026-12-19 | `beta` (`History`) | `1.9.3` | Bundled `yt-dlp 2026.12.12`, offline Ed25519 key pinned, `13` Rust crates (`AdaptiveBridge` HLS/DASH, `pe-network`, `pe-installer`, dual-sub ASS merger), Pink `#FF5CA8` theme, `Updates`/`Dual Subs`/`Cast/DLNA` buttons (`67/67` unique tests) |
 | **MPC-PE 1.9.3.1.9 (Beta — Pink Edition)** | `1.9.3.1.9-beta` | 2026-12-19 | `beta` (`History`) | `1.9.3` | `11` Rust crates (`pe-hls` + IPC, `pe-demux-mp4`, `pe-demux-mpeg`, `pe-demux-avi`, `16` `pe_ffi.dll` exports, `60/60` tests, `MPC-BE-SC` synced) |
 | **MPC-PE 1.9.3.1.8 (Beta — Pink Edition)** | `1.9.3.1.8-beta` | 2026-12-19 | `beta` (`History`) | `1.9.3` | Repo renamed to `MPC-PE`, closed `SEC-01/02/07/08/12/13/14`, strict `clippy -D warnings` gate, live `pe_ffi.dll` in `AboutDlg.cpp` (`55/55` tests) |
@@ -26,6 +27,19 @@
 | **MPC-BE Stream 1.9.3.0.3** | `1.9.3.0.3` | 2026-12-17 | History | `1.9.3` | Pre-Play track & title auto-detection, warm hot-start playback, instant seekbar/OSD repaint |
 | **MPC-BE Stream 1.9.3.0.2** | `1.9.3.0.2` | 2026-12-17 | History | `1.9.3` | Fix bridge `File not found`, HTTP Keep-Alive pool, DNS SSRF cache, live TCP ping, redacted logs |
 | **MPC-BE Stream 1.9.3.0.1** | `1.9.3.0.1` | 2026-12-16 | History | `1.9.3` | Initial `stream-core` Rust daemon, MFC Stream UI, WinINet pipe bridge, zero-history privacy |
+
+---
+
+## MPC-PE 1.9.3.2.2 (Beta — Pink Edition)
+> Tag: `1.9.3.2.2-beta` · Date: `2026-12-19` · Channel: `beta` (`Pre-release`) · Asset: [MPC-PE-Portable-Setup.exe](install/MPC-PE-Portable-Setup.exe)
+
+**Player (`StreamDlg` — Merged Seek Settings)**  
+Removed duplicate `Small`/`Medium`/`Large` edit boxes and duplicate `Keyframe fast seek` checkbox from `Ctrl+O → HUD / Seek`. Jump distances and fast seek now live solely in **`Options (O) → Miscellaneous / Playback`**, with a live-synced summary (`Small: Xs | Medium: Ys | Large: Zs | Fast seek: ON/OFF`), **`Edit in Options (O)...`** button, and immediate `s.SaveSettings()` on `Apply Delay` and `Theme:` changes.
+
+**Verification (`1.9.3.2.2-beta`)**  
+- Full `build-all.ps1` passed (`fmt --check`, strict `clippy -D warnings`, **`67/67` unique tests**, `cargo audit` `0` vulns, `cargo deny` ok, MSVC Release x64, `MPC-PE-Portable-Setup.exe` `38,226,432` B SHA-256 `E12DF807A65DACBB984D5A33F3EA9C4C9C3F16F2B02A0750CDD9DCF326A41720`)  
+- Signed `dist\update-manifest.json` + `.sig` via offline Ed25519 key  
+- Deployed to idle `C:\Users\VIPIN\Desktop\D\MPC-BE-SC\` (`MPC-PE\MPC-PE-beta\` was actively playing PID `61612`, left running undisturbed)
 
 ---
 
