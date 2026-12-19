@@ -1,10 +1,11 @@
-# MPC-BE Stream `1.9.3.1.1` — **Beta Development Branch** (`@code_ec`)
+# MPC-PE (Pink Edition) `1.9.3.1.1` — **Stable Release Branch (`main`)** (`@code_ec`)
 
-> **Branch Role:** Active **Beta (`beta`)** workspace for multi-platform expansion (targeting `x.x.x.2.5`), efficiency optimizations, and upcoming features. Stable verified releases live on **`main`** (`MPC-BE-Stream-Complete`).
+> **Branch Role:** Verified **Stable (`main`)** production release branch for **MPC-PE (Pink Edition)** (formerly *MPC-BE Stream*). Only tested, verified releases promoted from **`beta`** land here. Active next-generation builds (`1.9.3.2.x-beta`) live on the **`beta`** branch.
 
-**Version Format:** `1.9.3.1.1` (`1.9.3` = upstream MPC-BE base version, updated only when upstream MPC-BE updates; `.1.1` = our `@code_ec` Stream Core version, advancing toward `x.x.x.2.5` for the multi-platform goal)  
-**Stream Core & Integration Author:** **@code_ec** ([https://t.me/code_ec](https://t.me/code_ec))  
-**Portable Release:** [install/MPC-BE-Stream-Portable-Setup.exe](install/MPC-BE-Stream-Portable-Setup.exe) (`1.9.3.1.1`)
+**Version Format:** `1.9.3.1.1` (`1.9.3` = upstream MPC-BE base version, updated only when upstream MPC-BE updates; `.1.1` = `@code_ec` **MPC-PE** release advancing toward `x.x.x.2.5`)  
+**Author & Publisher:** **@code_ec** ([https://t.me/code_ec](https://t.me/code_ec))  
+**Repository:** [https://github.com/devclownphp-sketch/MPC-PE](https://github.com/devclownphp-sketch/MPC-PE)  
+**Stable Portable Release:** [install/MPC-BE-Stream-Portable-Setup.exe](install/MPC-BE-Stream-Portable-Setup.exe) (`1.9.3.1.1`)
 
 ---
 
