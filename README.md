@@ -1,4 +1,6 @@
-# MPC-BE Stream `1.9.3.1.1` (`@code_ec`) — Windows x64
+# MPC-BE Stream `1.9.3.1.1` — **Beta Development Branch** (`@code_ec`)
+
+> **Branch Role:** Active **Beta (`beta`)** workspace for multi-platform expansion (targeting `x.x.x.2.5`), efficiency optimizations, and upcoming features. Stable verified releases live on **`main`** (`MPC-BE-Stream-Complete`).
 
 **Version Format:** `1.9.3.1.1` (`1.9.3` = upstream MPC-BE base version, updated only when upstream MPC-BE updates; `.1.1` = our `@code_ec` Stream Core version, advancing toward `x.x.x.2.5` for the multi-platform goal)  
 **Stream Core & Integration Author:** **@code_ec** ([https://t.me/code_ec](https://t.me/code_ec))  
