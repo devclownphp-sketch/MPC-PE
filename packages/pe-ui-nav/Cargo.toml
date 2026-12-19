@@ -1,0 +1,9 @@
+[package]
+name = "pe-ui-nav"
+version = "0.1.0"
+edition = "2024"
+license = "GPL-3.0-only"
+description = "Pure-Rust keyboard navigation state machine, bounded numeric clamping, and minimal search-card layout engine for MPC-PE UI"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }

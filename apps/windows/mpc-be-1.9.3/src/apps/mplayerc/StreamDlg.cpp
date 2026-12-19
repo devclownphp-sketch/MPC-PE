@@ -326,8 +326,6 @@ void CStreamDlg::DoDataExchange(CDataExchange* pDX)
 	DDX_Control(pDX, IDC_STREAM_AUTH_EDIT, m_authEdit);
 	DDX_Control(pDX, IDC_STREAM_HEADERS_EDIT, m_extraHeadersEdit);
 	DDX_Control(pDX, IDC_STREAM_HEADROOM_COMBO, m_headroomCombo);
-	DDX_Control(pDX, IDC_STREAM_THEME_COMBO, m_themeCombo);
-	DDX_Control(pDX, IDC_STREAM_HUD_POS_COMBO, m_hudPosCombo);
 	DDX_Control(pDX, IDC_STREAM_QUEUE_LIST, m_queueList);
 	DDX_Control(pDX, IDC_STREAM_FAILED_LIST, m_failedList);
 }
@@ -363,6 +361,7 @@ BEGIN_MESSAGE_MAP(CStreamDlg, CResizableDialog)
 	ON_CBN_SELCHANGE(IDC_STREAM_HEADROOM_COMBO, OnCbnSelChangeEstimate)
 	ON_BN_CLICKED(IDOK, OnBnClickedOk)
 	ON_BN_CLICKED(IDC_STREAM_APPLY_BTN, OnBnClickedApplySettings)
+	ON_BN_CLICKED(IDC_STREAM_TOP_OPEN_FILE_BTN, OnBnClickedOpenFile)
 	ON_BN_CLICKED(IDC_STREAM_OPEN_FILE_BTN, OnBnClickedOpenFile)
 	ON_BN_CLICKED(IDC_STREAM_BOTTOM_OPTS_BTN, OnBnClickedSeekOpenOptions)
 	ON_BN_CLICKED(IDC_STREAM_CHECK_UPDATE_BTN, OnBnClickedCheckUpdates)
@@ -397,16 +396,8 @@ BOOL CStreamDlg::OnInitDialog()
 	m_headroomCombo.SetCurSel(1);
 
 	m_bInitializingControls = true;
-	m_themeCombo.AddString(L"Default Black (Classic)");
-	m_themeCombo.AddString(L"Pink Dark (Pink Edition)");
-	m_themeCombo.AddString(L"Pink Light (Light Edition)");
-	SyncThemeComboFromSettings();
 
-	m_hudPosCombo.AddString(L"Toolbar (Between SUB & GPU)");
-	m_hudPosCombo.AddString(L"Top-Right Corner (FlyBar)");
-	SyncHudPosComboFromSettings();
-
-	m_urlEdit.SetCueBanner(L"https://example.com/movie-remux.mkv");
+	m_urlEdit.SetCueBanner(L"https://example.com/movie.mkv  |  smb://nas/share/vid.mkv  |  or click Open File...");
 	m_authEdit.SetCueBanner(L"Bearer ... (optional, session memory only)");
 	m_extraHeadersEdit.SetCueBanner(L"Cookie or custom header (session memory only)");
 
@@ -415,6 +406,7 @@ BOOL CStreamDlg::OnInitDialog()
 	AddAnchor(IDC_STREAM_CREDIT_LINK, TOP_RIGHT);
 	AddAnchor(IDC_STREAM_HEADER_SUB, TOP_LEFT, TOP_RIGHT);
 	AddAnchor(IDC_STREAM_URL_EDIT, TOP_LEFT, TOP_RIGHT);
+	AddAnchor(IDC_STREAM_TOP_OPEN_FILE_BTN, TOP_RIGHT);
 	AddAnchor(IDC_STREAM_PANEL_BOX, TOP_LEFT, BOTTOM_RIGHT);
 	AddAnchor(IDC_STREAM_VALIDATION_TEXT, TOP_LEFT, TOP_RIGHT);
 	AddAnchor(IDC_STREAM_STATUS_TEXT, TOP_LEFT, BOTTOM_RIGHT);
@@ -444,7 +436,6 @@ BOOL CStreamDlg::OnInitDialog()
 	AddAnchor(IDC_STREAM_AUTH_EDIT, TOP_LEFT, TOP_RIGHT);
 	AddAnchor(IDC_STREAM_HEADERS_EDIT, TOP_LEFT, TOP_RIGHT);
 	AddAnchor(IDC_STREAM_ADV_NOTE, BOTTOM_LEFT, BOTTOM_RIGHT);
-	AddAnchor(IDC_STREAM_HUD_NOTE, BOTTOM_LEFT, BOTTOM_RIGHT);
 	AddAnchor(IDC_STREAM_LIVE_RX, BOTTOM_LEFT);
 	AddAnchor(IDC_STREAM_LIVE_TX, BOTTOM_RIGHT);
 	AddAnchor(IDC_STREAM_STOP_BTN, BOTTOM_LEFT);
@@ -486,11 +477,57 @@ BOOL CStreamDlg::OnInitDialog()
 
 	EnsureThemeBrushes();
 	DarkTheme::ThemeDialog(GetSafeHwnd());
+	if (DarkTheme::IsLightPeTheme()) {
+		DarkTheme::ApplyLightCaption(GetSafeHwnd());
+	}
 	return TRUE;
+}
+
+BOOL CStreamDlg::PreTranslateMessage(MSG* pMsg)
+{
+	if (pMsg && pMsg->message == WM_KEYDOWN) {
+		const HWND hFocus = ::GetFocus();
+		if (pMsg->wParam == VK_LEFT || pMsg->wParam == VK_RIGHT) {
+			static constexpr UINT kTabIds[5] = {
+				IDC_STREAM_TAB_URL,
+				IDC_STREAM_TAB_QUEUE,
+				IDC_STREAM_TAB_FAILED,
+				IDC_STREAM_TAB_INFO,
+				IDC_STREAM_TAB_ADV
+			};
+			static constexpr PanelMode kTabModes[5] = {
+				PanelMode::Url,
+				PanelMode::Queue,
+				PanelMode::Failed,
+				PanelMode::Info,
+				PanelMode::Advanced
+			};
+			for (int i = 0; i < 5; ++i) {
+				if (CWnd* pTab = GetDlgItem(kTabIds[i]); pTab && pTab->GetSafeHwnd() == hFocus) {
+					const int delta = (pMsg->wParam == VK_RIGHT) ? 1 : -1;
+					const int next = (i + delta + 5) % 5;
+					SetPanelMode(kTabModes[next]);
+					if (CWnd* pNext = GetDlgItem(kTabIds[next])) {
+						pNext->SetFocus();
+					}
+					return TRUE;
+				}
+			}
+		} else if (pMsg->wParam == VK_RETURN) {
+			if (::IsWindow(m_queueList.GetSafeHwnd()) && hFocus == m_queueList.GetSafeHwnd()) {
+				OnBnClickedQueuePlaySelected();
+				return TRUE;
+			}
+		}
+	}
+	return __super::PreTranslateMessage(pMsg);
 }
 
 void CStreamDlg::SetPanelMode(PanelMode mode)
 {
+	if (mode == PanelMode::Hud) {
+		mode = PanelMode::Url;
+	}
 	m_mode = mode;
 
 	const int urlShow = (mode == PanelMode::Url) ? SW_SHOW : SW_HIDE;
@@ -1519,6 +1556,7 @@ void CStreamDlg::SyncSeekControlsFromSettings()
 
 void CStreamDlg::OnBnClickedSeekOpenOptions()
 {
+	AfxGetAppSettings().nLastUsedPage = IDD_PPAGEMPCPE;
 	if (m_pMainFrame && ::IsWindow(m_pMainFrame->m_hWnd)) {
 		m_pMainFrame->PostMessageW(WM_COMMAND, ID_VIEW_OPTIONS);
 	}
@@ -1584,62 +1622,12 @@ void CStreamDlg::OnEnChangeSeekCoalesce()
 void CStreamDlg::OnBnClickedApplySettings()
 {
 	CAppSettings& s = AfxGetAppSettings();
-	auto isChk = [this](UINT id) -> bool {
-		if (auto* pBtn = static_cast<CButton*>(GetDlgItem(id))) {
-			return pBtn->GetCheck() == BST_CHECKED;
-		}
-		return false;
-	};
-
 	const bool oldYtDlp = s.bYdlEnable;
-	s.bYdlEnable = isChk(IDC_STREAM_YTDLP_CHK);
-	s.bStreamHudVisible = isChk(IDC_STREAM_HUD_SHOW);
-
-	UINT mask = 0;
-	if (isChk(IDC_STREAM_HUD_DL))   mask |= 0x01U;
-	if (isChk(IDC_STREAM_HUD_FWD))  mask |= 0x02U;
-	if (isChk(IDC_STREAM_HUD_PING)) mask |= 0x04U;
-	if (isChk(IDC_STREAM_HUD_UL))   mask |= 0x08U;
-	if (isChk(IDC_STREAM_HUD_BUF))  mask |= 0x10U;
-	s.uStreamHudMask = mask;
-
-	if (::IsWindow(m_hudPosCombo.m_hWnd)) {
-		const int pos = m_hudPosCombo.GetCurSel();
-		if (pos >= 0 && pos <= 1) {
-			s.nStreamHudPos = pos;
-		}
+	if (auto* pBtn = static_cast<CButton*>(GetDlgItem(IDC_STREAM_YTDLP_CHK))) {
+		s.bYdlEnable = (pBtn->GetCheck() == BST_CHECKED);
 	}
-
-	CStringW delayTxt;
-	GetDlgItemTextW(IDC_STREAM_SEEK_COALESCE_EDIT, delayTxt);
-	delayTxt.Trim();
-	if (!delayTxt.IsEmpty()) {
-		s.nStreamSeekCoalesceMs = std::clamp(_wtoi(delayTxt.GetString()), 0, 500);
-	}
-
-	const int oldTheme = s.nPeThemeMode;
-	int newTheme = oldTheme;
-	if (::IsWindow(m_themeCombo.m_hWnd)) {
-		const int sel = m_themeCombo.GetCurSel();
-		if (sel >= 0 && sel <= 2) {
-			newTheme = sel;
-		}
-	}
-
-	if (newTheme != oldTheme) {
-		ApplyPeThemePreset(newTheme);
-	} else {
-		s.SaveSettings();
-	}
-
-	if (m_pMainFrame && ::IsWindow(m_pMainFrame->m_hWnd)) {
-		m_pMainFrame->RefreshStreamHudTargets();
-	}
-
-	SyncSeekControlsFromSettings();
+	s.SaveSettings();
 	MarkSettingsDirty(false);
-	SetDlgItemTextW(IDC_STREAM_HUD_NOTE, L"Settings applied. Click Close when finished.");
-
 	if (oldYtDlp != s.bYdlEnable && m_urlValid) {
 		ScheduleAutoProbe();
 	}
@@ -1961,25 +1949,16 @@ void CStreamDlg::OnCreditLinkCustomDraw(NMHDR* pNMHDR, LRESULT* pResult)
 	if (!pNMHDR || !pResult) {
 		return;
 	}
-	const CAppSettings& s = AfxGetAppSettings();
 	auto* pCD = reinterpret_cast<LPNMCUSTOMDRAW>(pNMHDR);
 	if (pCD->dwDrawStage == CDDS_PREPAINT) {
-		*pResult = (s.nPeThemeMode == 1 || s.nPeThemeMode == 2) ? CDRF_NOTIFYITEMDRAW : CDRF_DODEFAULT;
+		*pResult = CDRF_NOTIFYITEMDRAW;
 		return;
 	}
 	if (pCD->dwDrawStage == CDDS_ITEMPREPAINT) {
-		if (s.nPeThemeMode == 1 && s.bUseDarkTheme && s.bDarkDialogs) {
-			::SetTextColor(pCD->hdc, RGB(255, 148, 200));
-			::SetBkColor(pCD->hdc, RGB(29, 23, 27));
-			*pResult = CDRF_NEWFONT;
-			return;
-		}
-		if (s.nPeThemeMode == 2 && !s.bUseDarkTheme) {
-			::SetTextColor(pCD->hdc, RGB(194, 24, 91));
-			::SetBkColor(pCD->hdc, RGB(255, 248, 251));
-			*pResult = CDRF_NEWFONT;
-			return;
-		}
+		::SetTextColor(pCD->hdc, DarkTheme::AccentColor());
+		::SetBkMode(pCD->hdc, TRANSPARENT);
+		*pResult = CDRF_NEWFONT;
+		return;
 	}
 	*pResult = CDRF_DODEFAULT;
 }
@@ -2034,33 +2013,18 @@ void CStreamDlg::OnBnClickedCheckUpdates()
 
 void CStreamDlg::EnsureThemeBrushes()
 {
-	if (!m_brDarkDlgBg.GetSafeHandle()) {
-		m_brDarkDlgBg.CreateSolidBrush(RGB(29, 23, 27));
-	}
-	if (!m_brDarkEditBg.GetSafeHandle()) {
-		m_brDarkEditBg.CreateSolidBrush(RGB(39, 31, 36));
-	}
-	if (!m_brLightDlgBg.GetSafeHandle()) {
-		m_brLightDlgBg.CreateSolidBrush(RGB(255, 248, 251));
-	}
-	if (!m_brLightEditBg.GetSafeHandle()) {
-		m_brLightEditBg.CreateSolidBrush(RGB(255, 255, 255));
-	}
+	m_brDarkDlgBg.DeleteObject();
+	m_brDarkEditBg.DeleteObject();
+	m_brDarkDlgBg.CreateSolidBrush(DarkTheme::FaceColor());
+	m_brDarkEditBg.CreateSolidBrush(DarkTheme::CtrlBackColor());
 }
 
 BOOL CStreamDlg::OnEraseBkgnd(CDC* pDC)
 {
-	const CAppSettings& s = AfxGetAppSettings();
-	if (s.nPeThemeMode == 1 && s.bUseDarkTheme && s.bDarkDialogs && pDC) {
+	if (pDC) {
 		CRect rc;
 		GetClientRect(&rc);
-		pDC->FillSolidRect(&rc, RGB(29, 23, 27));
-		return TRUE;
-	}
-	if (s.nPeThemeMode == 2 && !s.bUseDarkTheme && pDC) {
-		CRect rc;
-		GetClientRect(&rc);
-		pDC->FillSolidRect(&rc, RGB(255, 248, 251));
+		DarkTheme::PaintPeBackground(pDC, rc, true);
 		return TRUE;
 	}
 	return __super::OnEraseBkgnd(pDC);
@@ -2069,7 +2033,6 @@ BOOL CStreamDlg::OnEraseBkgnd(CDC* pDC)
 HBRUSH CStreamDlg::OnCtlColor(CDC* pDC, CWnd* pWnd, UINT nCtlColor)
 {
 	EnsureThemeBrushes();
-	const CAppSettings& s = AfxGetAppSettings();
 	bool isEditClass = false;
 	if (nCtlColor == CTLCOLOR_STATIC && pWnd && ::IsWindow(pWnd->m_hWnd)) {
 		wchar_t cls[16] = {};
@@ -2078,24 +2041,14 @@ HBRUSH CStreamDlg::OnCtlColor(CDC* pDC, CWnd* pWnd, UINT nCtlColor)
 	}
 	const bool isInput = (nCtlColor == CTLCOLOR_EDIT || nCtlColor == CTLCOLOR_LISTBOX || isEditClass);
 
-	if (s.nPeThemeMode == 1 && s.bUseDarkTheme && s.bDarkDialogs && pDC) {
-		pDC->SetTextColor(RGB(245, 235, 241));
+	if (pDC) {
+		pDC->SetTextColor(DarkTheme::TextColor());
 		if (isInput) {
-			pDC->SetBkColor(RGB(39, 31, 36));
+			pDC->SetBkColor(DarkTheme::CtrlBackColor());
 			return static_cast<HBRUSH>(m_brDarkEditBg.GetSafeHandle());
 		}
-		pDC->SetBkColor(RGB(29, 23, 27));
+		pDC->SetBkColor(DarkTheme::FaceColor());
 		return static_cast<HBRUSH>(m_brDarkDlgBg.GetSafeHandle());
-	}
-
-	if (s.nPeThemeMode == 2 && !s.bUseDarkTheme && pDC) {
-		pDC->SetTextColor(RGB(30, 24, 29));
-		if (isInput) {
-			pDC->SetBkColor(RGB(255, 255, 255));
-			return static_cast<HBRUSH>(m_brLightEditBg.GetSafeHandle());
-		}
-		pDC->SetBkColor(RGB(255, 248, 251));
-		return static_cast<HBRUSH>(m_brLightDlgBg.GetSafeHandle());
 	}
 
 	return __super::OnCtlColor(pDC, pWnd, nCtlColor);
@@ -2103,51 +2056,18 @@ HBRUSH CStreamDlg::OnCtlColor(CDC* pDC, CWnd* pWnd, UINT nCtlColor)
 
 void CStreamDlg::SyncThemeComboFromSettings()
 {
-	if (::IsWindow(m_themeCombo.m_hWnd)) {
-		const int mode = std::clamp(AfxGetAppSettings().nPeThemeMode, 0, 2);
-		m_themeCombo.SetCurSel(mode);
-	}
 }
 
 void CStreamDlg::ApplyPeThemePreset(int mode)
 {
-	CAppSettings& s = AfxGetAppSettings();
-	s.nPeThemeMode = std::clamp(mode, 0, 2);
-	if (s.nPeThemeMode == 0) {
-		s.bUseDarkTheme = true;
-		s.bDarkDialogs = false;
-		s.bDarkMenu = true;
-		s.bDarkTitle = true;
-		s.nThemeBrightness = 15;
-		s.nThemeRed = 255;
-		s.nThemeGreen = 255;
-		s.nThemeBlue = 255;
-	} else if (s.nPeThemeMode == 1) {
-		s.bUseDarkTheme = true;
-		s.bDarkDialogs = true;
-		s.bDarkMenu = true;
-		s.bDarkTitle = true;
-		s.nThemeBrightness = 20;
-		s.nThemeRed = 255;
-		s.nThemeGreen = 128;
-		s.nThemeBlue = 192;
-	} else {
-		s.bUseDarkTheme = false;
-		s.bDarkDialogs = false;
-		s.bDarkMenu = false;
-		s.bDarkTitle = false;
-	}
-
 	if (m_pMainFrame && ::IsWindow(m_pMainFrame->m_hWnd)) {
-		m_pMainFrame->SetColor();
-		m_pMainFrame->SetColorTitle();
-		m_pMainFrame->ResetMenu();
-		m_pMainFrame->FlyBarSetPos();
-		m_pMainFrame->Invalidate();
+		m_pMainFrame->ApplyPeThemePresetLive(std::clamp(mode, 0, 3));
 	}
-	s.SaveSettings();
 	EnsureThemeBrushes();
 	DarkTheme::RefreshDialog(GetSafeHwnd());
+	if (DarkTheme::IsLightPeTheme()) {
+		DarkTheme::ApplyLightCaption(GetSafeHwnd());
+	}
 	::RedrawWindow(GetSafeHwnd(), nullptr, nullptr, RDW_INVALIDATE | RDW_ERASE | RDW_FRAME | RDW_ALLCHILDREN | RDW_UPDATENOW);
 }
 

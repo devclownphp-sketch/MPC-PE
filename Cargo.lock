@@ -420,7 +420,9 @@ dependencies = [
  "pe-search",
  "pe-shm-bridge",
  "pe-subtitles",
+ "pe-theme",
  "pe-types",
+ "pe-ui-nav",
  "serde",
  "serde_json",
 ]
@@ -543,8 +545,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "pe-theme"
+version = "0.1.0"
+dependencies = [
+ "serde",
+]
+
+[[package]]
 name = "pe-types"
 version = "0.1.0"
+
+[[package]]
+name = "pe-ui-nav"
+version = "0.1.0"
+dependencies = [
+ "serde",
+]
 
 [[package]]
 name = "percent-encoding"

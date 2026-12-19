@@ -459,7 +459,7 @@ void CAppSettings::ResetSettings()
 	uStreamHudMask = 0x1F;
 	nStreamHudPos = 0;
 	nStreamSeekCoalesceMs = 160;
-	nPeThemeMode = 1;
+	nPeThemeMode = 2;
 	bPeAutoProfiles = false;
 	bPeAutoSkipChapters = false;
 	nPeEqPreset = 0;
@@ -926,7 +926,7 @@ void CAppSettings::LoadSettings(bool bForce/* = false*/)
 	uStreamHudMask &= 0x1FU;
 	profile.ReadInt(IDS_R_SETTINGS, L"StreamHudPos", nStreamHudPos, 0, 1);
 	profile.ReadInt(IDS_R_SETTINGS, L"StreamSeekCoalesceMs", nStreamSeekCoalesceMs, 0, 500);
-	profile.ReadInt(IDS_R_SETTINGS, L"PeThemeMode", nPeThemeMode, 0, 2);
+	profile.ReadInt(IDS_R_SETTINGS, L"PeThemeMode", nPeThemeMode, 0, 3);
 	profile.ReadBool(IDS_R_SETTINGS, L"PeAutoProfiles", bPeAutoProfiles);
 	profile.ReadBool(IDS_R_SETTINGS, L"PeAutoSkipChapters", bPeAutoSkipChapters);
 	profile.ReadInt(IDS_R_SETTINGS, L"PeEqPreset", nPeEqPreset, 0, 4);
@@ -1334,8 +1334,16 @@ void CAppSettings::LoadSettings(bool bForce/* = false*/)
 	profile.ReadBool(IDS_R_THEME, IDS_RS_DARKMENU, bDarkMenu);
 	profile.ReadBool(IDS_R_THEME, IDS_RS_DARKTITLE, bDarkTitle);
 	profile.ReadBool(IDS_R_THEME, IDS_RS_DARKDIALOGS, bDarkDialogs);
-	if (nPeThemeMode == 0) {
+	if (nPeThemeMode == 0 || nPeThemeMode == 2) {
+		bUseDarkTheme = true;
+		bDarkDialogs = true;
+		bDarkMenu = true;
+		bDarkTitle = true;
+	} else if (nPeThemeMode == 1 || nPeThemeMode == 3) {
+		bUseDarkTheme = false;
 		bDarkDialogs = false;
+		bDarkMenu = false;
+		bDarkTitle = false;
 	}
 
 	// FullScreen
@@ -1672,7 +1680,7 @@ void CAppSettings::SaveSettings()
 	profile.WriteUInt(IDS_R_SETTINGS, L"StreamHudMask", uStreamHudMask);
 	profile.WriteInt(IDS_R_SETTINGS, L"StreamHudPos", std::clamp(nStreamHudPos, 0, 1));
 	profile.WriteInt(IDS_R_SETTINGS, L"StreamSeekCoalesceMs", std::clamp(nStreamSeekCoalesceMs, 0, 500));
-	profile.WriteInt(IDS_R_SETTINGS, L"PeThemeMode", std::clamp(nPeThemeMode, 0, 2));
+	profile.WriteInt(IDS_R_SETTINGS, L"PeThemeMode", std::clamp(nPeThemeMode, 0, 3));
 	profile.WriteBool(IDS_R_SETTINGS, L"PeAutoProfiles", bPeAutoProfiles);
 	profile.WriteBool(IDS_R_SETTINGS, L"PeAutoSkipChapters", bPeAutoSkipChapters);
 	profile.WriteInt(IDS_R_SETTINGS, L"PeEqPreset", std::clamp(nPeEqPreset, 0, 4));

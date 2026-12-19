@@ -30,6 +30,8 @@ pe-profiles = { path = "../pe-profiles" }
 pe-search = { path = "../pe-search" }
 pe-shm-bridge = { path = "../pe-shm-bridge" }
 pe-subtitles = { path = "../pe-subtitles" }
+pe-theme = { path = "../pe-theme" }
 pe-types = { path = "../pe-types" }
+pe-ui-nav = { path = "../pe-ui-nav" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

@@ -21,7 +21,9 @@ use pe_ffi::{
     pe_product_name_utf8, pe_profiles_evaluate_json, pe_profiles_select_tracks_json,
     pe_profiles_shader_plan_json, pe_search_options_best, pe_search_options_json,
     pe_shm_benchmark_json, pe_sub_active_text_at, pe_sub_clean_file_srt, pe_sub_clean_sdh_utf8,
-    pe_sub_cue_count, pe_sub_free, pe_sub_open_bytes, pe_sub_shift_ms, pe_version_utf8,
+    pe_sub_cue_count, pe_sub_free, pe_sub_open_bytes, pe_sub_shift_ms, pe_theme_color_bgr,
+    pe_theme_is_dark, pe_theme_palette_json, pe_ui_nav_format_search_card, pe_ui_nav_parse_clamped,
+    pe_ui_nav_route_key, pe_ui_nav_step_clamped, pe_version_utf8,
 };
 
 #[test]
@@ -474,6 +476,65 @@ fn ffi_phase_n1_exports_round_trip() {
         assert_eq!(
             pe_archive_list_media_json(missing.as_ptr(), buf.as_mut_ptr(), buf.len()),
             0
+        );
+
+        assert_eq!(pe_theme_is_dark(0), 1);
+        assert_eq!(pe_theme_is_dark(1), 0);
+        assert_eq!(pe_theme_is_dark(2), 1);
+        assert_eq!(pe_theme_is_dark(3), 0);
+        let pw_face = pe_theme_color_bgr(3, 1);
+        let pw_text = pe_theme_color_bgr(3, 8);
+        assert_ne!(pw_face, pw_text);
+        let pn = pe_theme_palette_json(3, buf.as_mut_ptr(), buf.len());
+        assert!(pn > 40);
+        assert!(
+            CStr::from_ptr(buf.as_ptr())
+                .to_str()
+                .unwrap()
+                .contains("\"has_gradient_header\":true")
+        );
+
+        let mut arg = 0i32;
+        let code = pe_ui_nav_route_key(1, 1, 5, 4, 7, 1, 0, &mut arg);
+        assert_eq!((code, arg), (1, 0));
+        let stepped = pe_ui_nav_step_clamped(1, 1.0, 1, 0);
+        assert!((stepped - 1.5).abs() < 1e-6);
+        let mut fmt_buf = [0 as c_char; 64];
+        let raw_big = CString::new("99999").unwrap();
+        let clamped = pe_ui_nav_parse_clamped(
+            1,
+            raw_big.as_ptr(),
+            1.0,
+            fmt_buf.as_mut_ptr(),
+            fmt_buf.len(),
+        );
+        assert!((clamped - 3600.0).abs() < 1e-6);
+        assert_eq!(CStr::from_ptr(fmt_buf.as_ptr()).to_str().unwrap(), "3600");
+
+        let mut t_out = [0 as c_char; 128];
+        let mut s_out = [0 as c_char; 128];
+        let t_in = CString::new("Repeat & Seek Delay").unwrap();
+        let p_in = CString::new("MPC-PE").unwrap();
+        let d_in = CString::new("Debounce repeated arrow seeks cleanly").unwrap();
+        assert_eq!(
+            pe_ui_nav_format_search_card(
+                t_in.as_ptr(),
+                p_in.as_ptr(),
+                d_in.as_ptr(),
+                24,
+                32,
+                t_out.as_mut_ptr(),
+                t_out.len(),
+                s_out.as_mut_ptr(),
+                s_out.len()
+            ),
+            1
+        );
+        assert!(
+            CStr::from_ptr(s_out.as_ptr())
+                .to_str()
+                .unwrap()
+                .starts_with("MPC-PE")
         );
     }
 }

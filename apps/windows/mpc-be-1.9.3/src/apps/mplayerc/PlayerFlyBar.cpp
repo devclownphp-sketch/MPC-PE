@@ -20,6 +20,7 @@
 
 #include "stdafx.h"
 #include "MainFrm.h"
+#include "controls/DarkTheme.h"
 #include "DSUtil/FileHandle.h"
 #include "WicUtils.h"
 #include "PlayerFlyBar.h"
@@ -265,9 +266,8 @@ void CFlyBar::DrawTelemetry(CDC *pDC, int width, int height)
 			appendPart(botText, sBuf);
 		}
 
-		const int peMode = AfxGetAppSettings().nPeThemeMode;
-		const COLORREF clrTop = (peMode == 1) ? RGB(255, 128, 190) : (peMode == 2 ? RGB(255, 112, 180) : RGB(110, 235, 130));
-		const COLORREF clrBot = (peMode == 1) ? RGB(255, 224, 240) : (peMode == 2 ? RGB(245, 245, 248) : RGB(185, 215, 240));
+		const COLORREF clrTop = DarkTheme::PeSlotColor(38);
+		const COLORREF clrBot = DarkTheme::PeSlotColor(39);
 		if (!topText.IsEmpty() && botText.IsEmpty()) {
 			pDC->SetTextColor(clrTop);
 			pDC->DrawTextW(topText, CRect(6, 2, textRight, height - 2), DT_RIGHT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
@@ -289,9 +289,8 @@ void CFlyBar::DrawTelemetry(CDC *pDC, int width, int height)
 		if (showUl)   appendPart(botText, L"UL 0K");
 		if (showBuf)  appendPart(botText, L"Buf 0M");
 
-		const int peMode = AfxGetAppSettings().nPeThemeMode;
-		const COLORREF clrIdleTop = (peMode == 2) ? RGB(255, 112, 180) : RGB(255, 128, 190);
-		const COLORREF clrIdleBot = (peMode == 2) ? RGB(245, 245, 248) : RGB(196, 196, 206);
+		const COLORREF clrIdleTop = DarkTheme::PeSlotColor(38);
+		const COLORREF clrIdleBot = DarkTheme::PeSlotColor(39);
 		pDC->SetTextColor(clrIdleTop);
 		pDC->DrawTextW(topText, rcTop, DT_RIGHT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
 

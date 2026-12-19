@@ -11,13 +11,17 @@ private:
 	CComboBox m_hudPosCombo;
 	CComboBox m_eqCombo;
 	CComboBox m_hdrNitsCombo;
+	CStringW m_strSeekSmall;
+	CStringW m_strSeekMed;
+	CStringW m_strSeekLarge;
+	BOOL m_bSeekKeyframe = TRUE;
+	int m_nSeekDelayMs = 160;
 	BOOL m_bHudShow = TRUE;
 	BOOL m_bHudDl = TRUE;
 	BOOL m_bHudFwd = TRUE;
 	BOOL m_bHudPing = TRUE;
 	BOOL m_bHudUl = TRUE;
 	BOOL m_bHudBuf = TRUE;
-	int m_nSeekDelayMs = 160;
 	BOOL m_bYtDlp = TRUE;
 	BOOL m_bAutoProfiles = FALSE;
 	BOOL m_bAutoSkip = FALSE;

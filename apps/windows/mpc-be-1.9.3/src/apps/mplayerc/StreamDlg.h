@@ -109,6 +109,7 @@ protected:
 
 	virtual void DoDataExchange(CDataExchange* pDX) override;
 	virtual BOOL OnInitDialog() override;
+	virtual BOOL PreTranslateMessage(MSG* pMsg) override;
 
 	void SetPanelMode(PanelMode mode);
 	void StopWarmClient();

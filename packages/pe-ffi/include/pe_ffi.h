@@ -163,6 +163,39 @@ size_t pe_network_classify_url_json(const char* url_utf8, char* buf, size_t cap)
 size_t pe_network_smb_to_unc(const char* url_utf8, char* buf, size_t cap);
 size_t pe_archive_list_media_json(const char* path_utf8, char* buf, size_t cap);
 
+uint32_t pe_theme_color_bgr(uint8_t theme_id, uint32_t slot);
+int32_t pe_theme_is_dark(uint8_t theme_id);
+size_t pe_theme_palette_json(uint8_t theme_id, char* buf, size_t cap);
+int32_t pe_ui_nav_route_key(
+    uint8_t zone,
+    uint8_t key,
+    size_t list_len,
+    ptrdiff_t list_sel,
+    uint8_t control_kind,
+    int32_t search_has_text,
+    int32_t direct_editing,
+    int32_t* out_arg
+);
+double pe_ui_nav_step_clamped(uint32_t preset_id, double current, int32_t direction, int32_t fast);
+double pe_ui_nav_parse_clamped(
+    uint32_t preset_id,
+    const char* raw_utf8,
+    double fallback,
+    char* out_formatted,
+    size_t cap
+);
+int32_t pe_ui_nav_format_search_card(
+    const char* title_utf8,
+    const char* page_utf8,
+    const char* desc_utf8,
+    size_t max_title_chars,
+    size_t max_sub_chars,
+    char* out_title,
+    size_t title_cap,
+    char* out_sub,
+    size_t sub_cap
+);
+
 #ifdef __cplusplus
 }
 #endif

@@ -165,10 +165,21 @@ namespace DarkTheme
 
 	// Background palette follows the R/G/B/Brightness sliders (tints in real time to match the
 	// player); TextColor() is fixed so text stays readable regardless of the slider values.
-	COLORREF FaceColor();       // dialog / page / static background
-	COLORREF TextColor();       // text
-	COLORREF CtrlBackColor();   // sunken control interior (edit / listbox)
-	COLORREF CtrlBorderColor(); // shared 1px border for every control (edits, spins, color wells, group boxes, tabs)
-	COLORREF GridlineColor();   // list-view grid lines (darker than the control borders)
-	COLORREF ButtonFaceColor(bool bDisabled, bool bPressed, bool bHot); // push-button face, per state
+	COLORREF FaceColor();
+	COLORREF TextColor();
+	COLORREF CtrlBackColor();
+	COLORREF CtrlBorderColor();
+	COLORREF GridlineColor();
+	COLORREF ButtonFaceColor(bool bDisabled, bool bPressed, bool bHot);
+
+	COLORREF PeSlotColor(UINT slot);
+	bool IsLightPeTheme();
+	bool IsPePinkTheme();
+	COLORREF AccentColor();
+	COLORREF SelectionBgColor();
+	COLORREF SelectionTextColor();
+	COLORREF SecondaryTextColor();
+	COLORREF DisabledTextColor();
+	void ApplyLightCaption(HWND hWnd);
+	void PaintPeBackground(CDC* pDC, const CRect& rc, bool headerRibbon = false);
 }

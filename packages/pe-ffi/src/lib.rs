@@ -38,9 +38,13 @@ use pe_subtitles::{
     SubtitleTrack, auto_parse_bytes, clean_track_sdh, export_srt, rescale_track_fps,
     strip_sdh_annotations,
 };
+use pe_theme::{ThemeId, palette_for, theme_color_slot_bgr};
 use pe_types::{
     CURRENT_VERSION, HdrMetadataKind, MediaContainer, PINK_ACCENT_RGB, PRODUCT_FULL_NAME,
     ReferenceTime, avg_bitrate_mbps,
+};
+use pe_ui_nav::{
+    ControlKind, NavKey, NavZone, format_search_card, range_preset, route_options_key,
 };
 use serde::{Deserialize, Serialize};
 
@@ -1682,6 +1686,123 @@ pub unsafe extern "C" fn pe_archive_list_media_json(
             return 0;
         };
         write_utf8_buf(&json, buf, cap)
+    }))
+    .unwrap_or(0)
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn pe_theme_color_bgr(theme_id: u8, slot: u32) -> u32 {
+    catch_unwind(|| theme_color_slot_bgr(theme_id, slot)).unwrap_or(0)
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn pe_theme_is_dark(theme_id: u8) -> i32 {
+    catch_unwind(|| i32::from(ThemeId::from_u8(theme_id).is_dark())).unwrap_or(1)
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pe_theme_palette_json(
+    theme_id: u8,
+    buf: *mut c_char,
+    cap: usize,
+) -> usize {
+    catch_unwind(AssertUnwindSafe(|| {
+        let pal = palette_for(ThemeId::from_u8(theme_id));
+        let Ok(json) = serde_json::to_string(&pal) else {
+            return 0;
+        };
+        write_utf8_buf(&json, buf, cap)
+    }))
+    .unwrap_or(0)
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pe_ui_nav_route_key(
+    zone: u8,
+    key: u8,
+    list_len: usize,
+    list_sel: isize,
+    control_kind: u8,
+    search_has_text: i32,
+    direct_editing: i32,
+    out_arg: *mut i32,
+) -> i32 {
+    catch_unwind(AssertUnwindSafe(|| {
+        let Some(k) = NavKey::from_u8(key) else {
+            return 0;
+        };
+        let action = route_options_key(
+            NavZone::from_u8(zone),
+            k,
+            list_len,
+            list_sel,
+            ControlKind::from_u8(control_kind),
+            search_has_text != 0,
+            direct_editing != 0,
+        );
+        let (code, arg) = action.encode_code_and_arg();
+        if !out_arg.is_null() {
+            unsafe {
+                *out_arg = arg;
+            }
+        }
+        code
+    }))
+    .unwrap_or(0)
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn pe_ui_nav_step_clamped(
+    preset_id: u32,
+    current: f64,
+    direction: i32,
+    fast: i32,
+) -> f64 {
+    catch_unwind(|| range_preset(preset_id).step_value(current, direction, fast != 0))
+        .unwrap_or(current)
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pe_ui_nav_parse_clamped(
+    preset_id: u32,
+    raw_utf8: *const c_char,
+    fallback: f64,
+    out_formatted: *mut c_char,
+    cap: usize,
+) -> f64 {
+    catch_unwind(AssertUnwindSafe(|| {
+        let range = range_preset(preset_id);
+        let raw = read_c_str_bounded(raw_utf8, 256).unwrap_or("");
+        let clamped = range.parse_and_clamp(raw, fallback);
+        if !out_formatted.is_null() && cap > 0 {
+            let formatted = range.format_value(clamped);
+            let _ = write_utf8_buf(&formatted, out_formatted, cap);
+        }
+        clamped
+    }))
+    .unwrap_or(fallback)
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pe_ui_nav_format_search_card(
+    title_utf8: *const c_char,
+    page_utf8: *const c_char,
+    desc_utf8: *const c_char,
+    max_title_chars: usize,
+    max_sub_chars: usize,
+    out_title: *mut c_char,
+    title_cap: usize,
+    out_sub: *mut c_char,
+    sub_cap: usize,
+) -> i32 {
+    catch_unwind(AssertUnwindSafe(|| {
+        let title = read_c_str_bounded(title_utf8, 1024).unwrap_or("");
+        let page = read_c_str_bounded(page_utf8, 256).unwrap_or("");
+        let desc = read_c_str_bounded(desc_utf8, 2048).unwrap_or("");
+        let (line1, line2) = format_search_card(title, page, desc, max_title_chars, max_sub_chars);
+        let _ = write_utf8_buf(&line1, out_title, title_cap);
+        let _ = write_utf8_buf(&line2, out_sub, sub_cap);
+        1
     }))
     .unwrap_or(0)
 }

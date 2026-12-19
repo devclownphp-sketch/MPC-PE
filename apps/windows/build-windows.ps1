@@ -71,4 +71,8 @@ if (Test-Path $ytDlpExe) {
         Copy-Item $src (Join-Path $distWin $_) -Force
     }
 }
+$rootReadme = Join-Path $completeRoot "README.md"
+if (Test-Path $rootReadme) {
+    Copy-Item $rootReadme (Join-Path $distWin "README.md") -Force
+}
 Write-Output "WINDOWS_PRD_READY=$distWin"

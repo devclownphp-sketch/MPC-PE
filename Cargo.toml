@@ -25,6 +25,8 @@ members = [
     "packages/pe-shm-bridge",
     "packages/pe-shm-win",
     "packages/pe-archive",
+    "packages/pe-theme",
+    "packages/pe-ui-nav",
     "packages/pe-ffi",
     "packages/stream-core",
 ]

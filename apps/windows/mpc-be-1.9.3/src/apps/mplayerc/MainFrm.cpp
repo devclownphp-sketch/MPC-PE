@@ -21377,12 +21377,21 @@ void CMainFrame::SetColorTitle(const bool bSystemOnly/* = false*/)
 	if (SysVersion::IsWin11orLater()) {
 		const auto& s = AfxGetAppSettings();
 		if (s.bUseDarkTheme && s.bDarkTitle) {
+			BOOL bDark = TRUE;
+			DwmSetWindowAttribute(m_hWnd, 20, &bDark, sizeof(bDark));
 			if (!bSystemOnly) {
-				m_colTitleBk = ThemeRGB(45, 50, 55);
-				DwmSetWindowAttribute(m_hWnd, 35 /*DWMWA_CAPTION_COLOR*/, &m_colTitleBk, sizeof(m_colTitleBk));
+				m_colTitleBk = DarkTheme::PeSlotColor(0);
+				DwmSetWindowAttribute(m_hWnd, 35, &m_colTitleBk, sizeof(m_colTitleBk));
 			}
 		} else {
-			DwmSetWindowAttribute(m_hWnd, 35 /*DWMWA_CAPTION_COLOR*/, &m_colTitleBkSystem, sizeof(m_colTitleBkSystem));
+			BOOL bDark = FALSE;
+			DwmSetWindowAttribute(m_hWnd, 20, &bDark, sizeof(bDark));
+			if (!bSystemOnly && DarkTheme::IsLightPeTheme()) {
+				m_colTitleBk = DarkTheme::PeSlotColor(0);
+				DwmSetWindowAttribute(m_hWnd, 35, &m_colTitleBk, sizeof(m_colTitleBk));
+			} else {
+				DwmSetWindowAttribute(m_hWnd, 35, &m_colTitleBkSystem, sizeof(m_colTitleBkSystem));
+			}
 		}
 	} else if (SysVersion::IsWin10v1809orLater()) {
 		static HMODULE hUser = GetModuleHandleW(L"user32.dll");
@@ -22043,25 +22052,22 @@ namespace {
 			st = reinterpret_cast<PePaletteState*>(lParam);
 			::SetWindowLongPtrW(hDlg, DWLP_USER, reinterpret_cast<LONG_PTR>(st));
 			if (st) {
-				if (st->themeMode == 1 && st->darkActive) {
-					st->hBrDlg = ::CreateSolidBrush(RGB(29, 23, 27));
-					st->hBrCtrl = ::CreateSolidBrush(RGB(39, 31, 36));
-				} else if (st->themeMode == 2) {
-					st->hBrDlg = ::CreateSolidBrush(RGB(255, 248, 251));
-					st->hBrCtrl = ::CreateSolidBrush(RGB(255, 255, 255));
-				}
+				st->hBrDlg = ::CreateSolidBrush(DarkTheme::FaceColor());
+				st->hBrCtrl = ::CreateSolidBrush(DarkTheme::CtrlBackColor());
 				if (HWND hEdit = ::GetDlgItem(hDlg, kPePaletteEditId)) {
 					::SendMessageW(
 						hEdit,
 						EM_SETCUEBANNER,
 						TRUE,
-						reinterpret_cast<LPARAM>(L"Type a command... (pink, night, shader, skip, bookmark, update)"));
+						reinterpret_cast<LPARAM>(L"Type a command... (open, theme, night, shader, skip, bookmark, update)"));
 					::SetWindowSubclass(hEdit, PePaletteEditProc, kPePaletteEditSubId, reinterpret_cast<DWORD_PTR>(hDlg));
 					::SetFocus(hEdit);
 				}
 				PePaletteRefreshList(hDlg, st);
-				if (st->themeMode == 1 && st->darkActive) {
+				if (DarkTheme::IsActive()) {
 					DarkTheme::ThemeDialog(hDlg);
+				} else if (DarkTheme::IsLightPeTheme()) {
+					DarkTheme::ApplyLightCaption(hDlg);
 				}
 			}
 			return FALSE;
@@ -22102,16 +22108,9 @@ namespace {
 			if (st && st->hBrDlg && st->hBrCtrl) {
 				HDC hdc = reinterpret_cast<HDC>(wParam);
 				const bool isCtrl = (msg == WM_CTLCOLOREDIT || msg == WM_CTLCOLORLISTBOX);
-				if (st->themeMode == 1 && st->darkActive) {
-					::SetTextColor(hdc, RGB(245, 235, 241));
-					::SetBkColor(hdc, isCtrl ? RGB(39, 31, 36) : RGB(29, 23, 27));
-					return reinterpret_cast<INT_PTR>(isCtrl ? st->hBrCtrl : st->hBrDlg);
-				}
-				if (st->themeMode == 2) {
-					::SetTextColor(hdc, RGB(30, 24, 29));
-					::SetBkColor(hdc, isCtrl ? RGB(255, 255, 255) : RGB(255, 248, 251));
-					return reinterpret_cast<INT_PTR>(isCtrl ? st->hBrCtrl : st->hBrDlg);
-				}
+				::SetTextColor(hdc, DarkTheme::TextColor());
+				::SetBkColor(hdc, isCtrl ? DarkTheme::CtrlBackColor() : DarkTheme::FaceColor());
+				return reinterpret_cast<INT_PTR>(isCtrl ? st->hBrCtrl : st->hBrDlg);
 			}
 			break;
 		}
@@ -22216,17 +22215,17 @@ namespace {
 void CMainFrame::ApplyPeThemePresetLive(int mode)
 {
 	CAppSettings& s = AfxGetAppSettings();
-	s.nPeThemeMode = std::clamp(mode, 0, 2);
+	s.nPeThemeMode = std::clamp(mode, 0, 3);
 	if (s.nPeThemeMode == 0) {
 		s.bUseDarkTheme = true;
-		s.bDarkDialogs = false;
+		s.bDarkDialogs = true;
 		s.bDarkMenu = true;
 		s.bDarkTitle = true;
 		s.nThemeBrightness = 15;
 		s.nThemeRed = 255;
 		s.nThemeGreen = 255;
 		s.nThemeBlue = 255;
-	} else if (s.nPeThemeMode == 1) {
+	} else if (s.nPeThemeMode == 2) {
 		s.bUseDarkTheme = true;
 		s.bDarkDialogs = true;
 		s.bDarkMenu = true;
@@ -22243,15 +22242,32 @@ void CMainFrame::ApplyPeThemePresetLive(int mode)
 	}
 	SetColor();
 	SetColorTitle();
+	if (!s.bUseDarkTheme) {
+		DarkTheme::ApplyLightCaption(m_hWnd);
+	}
 	ResetMenu();
 	FlyBarSetPos();
-	Invalidate();
+	if (::IsWindow(m_wndSeekBar.GetSafeHwnd())) {
+		m_wndSeekBar.SetColor();
+		m_wndSeekBar.Invalidate();
+	}
+	if (::IsWindow(m_wndToolBar.GetSafeHwnd())) {
+		m_wndToolBar.SetColor();
+		m_wndToolBar.Invalidate();
+	}
+	if (::IsWindow(m_wndStatusBar.GetSafeHwnd())) {
+		m_wndStatusBar.Invalidate();
+	}
+	RedrawWindow(nullptr, nullptr, RDW_INVALIDATE | RDW_ERASE | RDW_FRAME | RDW_ALLCHILDREN);
 	s.SaveSettings();
 
-	const LPCWSTR label = (s.nPeThemeMode == 1)
-		? L"MPC-PE Theme: Pink Dark"
-		: ((s.nPeThemeMode == 2) ? L"MPC-PE Theme: Pink Light" : L"MPC-PE Theme: Default Black");
-	m_OSD.DisplayMessage(OSD_TOPLEFT, label, 2500);
+	static constexpr LPCWSTR kThemeLabels[4] = {
+		L"MPC-PE Theme: Black Classic",
+		L"MPC-PE Theme: White Classic",
+		L"MPC-PE Theme: Pink Black",
+		L"MPC-PE Theme: Pink White"
+	};
+	m_OSD.DisplayMessage(OSD_TOPLEFT, kThemeLabels[s.nPeThemeMode], 2500);
 }
 
 void CMainFrame::UpdatePeReplayGainAndDisplaySync()
@@ -22887,13 +22903,17 @@ LRESULT CMainFrame::OnPeIpcCommand(WPARAM, LPARAM lParam)
 		}
 	} else if (raw.find("\"SetTheme\"") != std::string::npos) {
 		const size_t colon = raw.find("SetTheme");
-		const size_t numPos = raw.find_first_of("012", colon);
-		if (raw.find("pink_dark") != std::string::npos) {
-			ApplyPeThemePresetLive(1);
-		} else if (raw.find("pink_light") != std::string::npos) {
+		const size_t numPos = raw.find_first_of("0123", colon);
+		if (raw.find("pink_black") != std::string::npos || raw.find("pink_dark") != std::string::npos) {
 			ApplyPeThemePresetLive(2);
+		} else if (raw.find("pink_white") != std::string::npos || raw.find("pink_light") != std::string::npos) {
+			ApplyPeThemePresetLive(3);
+		} else if (raw.find("white_classic") != std::string::npos) {
+			ApplyPeThemePresetLive(1);
+		} else if (raw.find("black_classic") != std::string::npos || raw.find("default_black") != std::string::npos) {
+			ApplyPeThemePresetLive(0);
 		} else if (numPos != std::string::npos) {
-			ApplyPeThemePresetLive(std::clamp(raw[numPos] - '0', 0, 2));
+			ApplyPeThemePresetLive(std::clamp(raw[numPos] - '0', 0, 3));
 		} else {
 			ApplyPeThemePresetLive(0);
 		}
@@ -23525,9 +23545,13 @@ void CMainFrame::ShowPeStatsOverlay()
 	}
 
 	const CAppSettings& s = AfxGetAppSettings();
-	const char* themeName = (s.nPeThemeMode == 1)
-		? "Pink Dark"
-		: ((s.nPeThemeMode == 2) ? "Pink Light" : "Default Black");
+	static constexpr const char* kThemeNames[4] = {
+		"Black Classic",
+		"White Classic",
+		"Pink Black",
+		"Pink White"
+	};
+	const char* themeName = kThemeNames[std::clamp(s.nPeThemeMode, 0, 3)];
 
 	CStringW titleW = GetCurFileName();
 	if (m_bActiveStreamSession && !m_activeStreamMeta.movieTitle.IsEmpty()) {
@@ -23716,16 +23740,24 @@ void CMainFrame::ExecutePePaletteAction(const CStringW& actionId)
 		ShowPeStatsOverlay();
 		return;
 	}
-	if (actionId == L"theme.pink_dark") {
-		ApplyPeThemePresetLive(1);
+	if (actionId == L"file.open_local") {
+		OnFileOpenQuick();
 		return;
 	}
 	if (actionId == L"theme.default_black") {
 		ApplyPeThemePresetLive(0);
 		return;
 	}
-	if (actionId == L"theme.pink_light") {
+	if (actionId == L"theme.white_classic") {
+		ApplyPeThemePresetLive(1);
+		return;
+	}
+	if (actionId == L"theme.pink_dark") {
 		ApplyPeThemePresetLive(2);
+		return;
+	}
+	if (actionId == L"theme.pink_light") {
+		ApplyPeThemePresetLive(3);
 		return;
 	}
 	if (actionId == L"view.fullscreen") {
@@ -23957,7 +23989,7 @@ void CMainFrame::ShowPeCommandPalette()
 	const CAppSettings& s = AfxGetAppSettings();
 	PePaletteState state;
 	state.hPeFfi = hPeFfi;
-	state.themeMode = std::clamp(s.nPeThemeMode, 0, 2);
+	state.themeMode = std::clamp(s.nPeThemeMode, 0, 3);
 	state.darkActive = DarkTheme::IsActive();
 
 	std::vector<BYTE> tmpl = BuildPePaletteDialogTemplate();

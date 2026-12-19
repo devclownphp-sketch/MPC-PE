@@ -21,6 +21,7 @@
 
 #include "stdafx.h"
 #include "MainFrm.h"
+#include "controls/DarkTheme.h"
 #include "PlayerSeekBar.h"
 
 #define SHOW_DELAY    200
@@ -147,9 +148,9 @@ void CPlayerSeekBar::MoveThumb(const CPoint point)
 	}
 }
 
-static inline bool UseModernSeekBar(const CAppSettings& s)
+static inline bool UseModernSeekBar(const CAppSettings&)
 {
-	return s.bUseDarkTheme || s.nPeThemeMode == 2;
+	return true;
 }
 
 void CPlayerSeekBar::SetPosInternal(const REFERENCE_TIME pos)
@@ -283,9 +284,8 @@ void CPlayerSeekBar::OnPaint()
 	const bool bEnabled = m_bEnabled && m_stop > 0;
 	const COLORREF repeatAB = COLORREF(RGB(242, 13, 13));
 	const CRect channelRect(GetChannelRect());
-	const bool bPinkLight = !s.bUseDarkTheme && s.nPeThemeMode == 2;
 
-	if (s.bUseDarkTheme || bPinkLight) {
+	if (UseModernSeekBar(s)) {
 		auto funcMarkChannelTheme = [&](REFERENCE_TIME pos, CDC& memdc, CPen& pen, const CRect& rect, bool thick) {
 			if (pos <= 0 || pos >= m_stop) {
 				return;
@@ -320,7 +320,8 @@ void CPlayerSeekBar::OnPaint()
 
 		GRADIENT_RECT gr = {0, 1};
 
-		if (!bPinkLight && m_pMainFrame->m_BackGroundGradient.Size()) {
+		const bool bLightPe = !s.bUseDarkTheme;
+		if (!bLightPe && m_pMainFrame->m_BackGroundGradient.Size() && s.nPeThemeMode == 0) {
 			m_pMainFrame->m_BackGroundGradient.Paint(&memdc, r, 0, s.nThemeBrightness, m_crBackground.R, m_crBackground.G, m_crBackground.B);
 		} else {
 			tvBackground[0].x = r.left; tvBackground[0].y = r.top;
@@ -342,7 +343,6 @@ void CPlayerSeekBar::OnPaint()
 		memdc.MoveTo(rc.left - 1, rc.bottom - 1);
 		memdc.LineTo(rc.right + 2, rc.bottom - 1);
 
-		// buffer
 		m_rLock.SetRect(-1, -1, -1, -1);
 		int Progress;
 		if (m_pMainFrame->GetBufferingProgress(&Progress)) {
@@ -357,7 +357,7 @@ void CPlayerSeekBar::OnPaint()
 		}
 
 		if (bEnabled) {
-			if (!bPinkLight && m_pMainFrame->m_BackGroundGradient.Size()) {
+			if (!bLightPe && m_pMainFrame->m_BackGroundGradient.Size() && s.nPeThemeMode == 0) {
 				rc.right = nposx;
 				rc.left = rc.left + 1;
 				rc.top = rc.top + 1;
@@ -366,7 +366,7 @@ void CPlayerSeekBar::OnPaint()
 				m_pMainFrame->m_BackGroundGradient.Paint(&memdc, r, 0, s.nThemeBrightness, m_crBackground.R, m_crBackground.G, m_crBackground.B);
 
 				rc = channelRect;
-			} else if (bPinkLight) {
+			} else if (bLightPe) {
 				tvBackgroundEnabledLeft[0].x = rc.left; tvBackgroundEnabledLeft[0].y = rc.top + 1;
 				tvBackgroundEnabledLeft[1].x = nposx; tvBackgroundEnabledLeft[1].y = rc.bottom - 2;
 				memdc.GradientFill(tvBackgroundEnabledLeft, 2, &gr, 1, GRADIENT_FILL_RECT_H);
@@ -847,95 +847,51 @@ void CPlayerSeekBar::ScaleFont()
 void CPlayerSeekBar::SetColor()
 {
 	const auto& s = AfxGetAppSettings();
-	if (!s.bUseDarkTheme && s.nPeThemeMode == 2) {
-		tvBackground[0] = { 0, 0, COLOR16(246 * 256), COLOR16(236 * 256), COLOR16(241 * 256), 255 * 256 };
-		tvBackground[1] = { 0, 0, COLOR16(242 * 256), COLOR16(228 * 256), COLOR16(236 * 256), 255 * 256 };
+	auto toTv = [](COLORREF c) -> TRIVERTEX {
+		return { 0, 0, static_cast<COLOR16>(GetRValue(c) << 8), static_cast<COLOR16>(GetGValue(c) << 8), static_cast<COLOR16>(GetBValue(c) << 8), 0xFF00 };
+	};
 
-		m_penPlayed1.DeleteObject();
-		m_penPlayed1.CreatePen(PS_SOLID, 0, RGB(226, 198, 214));
+	const COLORREF bgTop = DarkTheme::PeSlotColor(20);
+	const COLORREF bgBot = DarkTheme::PeSlotColor(21);
+	const COLORREF plTop = DarkTheme::PeSlotColor(22);
+	const COLORREF plBot = DarkTheme::PeSlotColor(23);
+	const COLORREF bfTop = DarkTheme::PeSlotColor(24);
+	const COLORREF bfBot = DarkTheme::PeSlotColor(25);
+	const COLORREF border = DarkTheme::PeSlotColor(26);
+	const COLORREF txt = DarkTheme::PeSlotColor(27);
+	const COLORREF accent = DarkTheme::PeSlotColor(11);
+	const COLORREF secTxt = DarkTheme::PeSlotColor(9);
 
-		m_penPlayed2.DeleteObject();
-		m_penPlayed2.CreatePen(PS_SOLID, 0, RGB(255, 92, 168));
-
-		m_penChapters.DeleteObject();
-		m_penChapters.CreatePen(PS_SOLID, 0, RGB(120, 62, 92));
-
-		m_penRepeatAB.DeleteObject();
-		m_penRepeatAB.CreatePen(PS_SOLID, 0, RGB(224, 30, 82));
-
-		tvBufferingProgress[0] = { 0, 0, COLOR16(252 * 256), COLOR16(222 * 256), COLOR16(236 * 256), 255 * 256 };
-		tvBufferingProgress[1] = { 0, 0, COLOR16(245 * 256), COLOR16(200 * 256), COLOR16(222 * 256), 255 * 256 };
-
-		tvBackgroundEnabledLeft[0] = { 0, 0, COLOR16(255 * 256), COLOR16(196 * 256), COLOR16(224 * 256), 255 * 256 };
-		tvBackgroundEnabledLeft[1] = { 0, 0, COLOR16(255 * 256), COLOR16(92 * 256), COLOR16(168 * 256), 255 * 256 };
-
-		tvBackgroundEnabledRight[0] = { 0, 0, COLOR16(255 * 256), COLOR16(128 * 256), COLOR16(188 * 256), 255 * 256 };
-		tvBackgroundEnabledRight[1] = { 0, 0, COLOR16(255 * 256), COLOR16(92 * 256), COLOR16(168 * 256), 255 * 256 };
-
-		m_crText = RGB(34, 24, 32);
-		m_crHighlightedText = RGB(34, 24, 32);
-		m_crTimeText = RGB(34, 24, 32);
-	} else if (s.bUseDarkTheme) {
-		int R, G, B;
-
-		if (m_pMainFrame->m_BackGroundGradient.Size()) {
-			ThemeRGB(s.nThemeRed, s.nThemeGreen, s.nThemeBlue, m_crBackground.R, m_crBackground.G, m_crBackground.B);
-		} else {
-			ThemeRGB(0, 5, 10, R, G, B);
-			tvBackground[0] = { 0, 0, COLOR16(R * 256), COLOR16(G * 256), COLOR16(B * 256), 255 * 256 };
-			ThemeRGB(15, 20, 25, R, G, B);
-			tvBackground[1] = { 0, 0, COLOR16(R * 256), COLOR16(G * 256), COLOR16(B * 256), 255 * 256 };
-		}
-
-		const bool isPink = (s.nPeThemeMode == 1);
-		m_penPlayed1.DeleteObject();
-		m_penPlayed1.CreatePen(PS_SOLID, 0, isPink ? ThemeRGB(92, 24, 58) : ThemeRGB(30, 35, 40));
-
-		m_penPlayed2.DeleteObject();
-		m_penPlayed2.CreatePen(PS_SOLID, 0, isPink ? RGB(255, 128, 190) : ThemeRGB(80, 85, 90));
-
-		m_penChapters.DeleteObject();
-		m_penChapters.CreatePen(PS_SOLID, 0, ThemeRGB(255, 255, 255));
-
-		m_penRepeatAB.DeleteObject();
-		m_penRepeatAB.CreatePen(PS_SOLID, 0, ThemeRGB(242, 13, 13));
-
-		if (isPink) {
-			ThemeRGB(68, 30, 50, R, G, B);
-			tvBufferingProgress[0] = { 0, 0, COLOR16(R * 256), COLOR16(G * 256), COLOR16(B * 256), 255 * 256 };
-			ThemeRGB(112, 48, 82, R, G, B);
-			tvBufferingProgress[1] = { 0, 0, COLOR16(R * 256), COLOR16(G * 256), COLOR16(B * 256), 255 * 256 };
-
-			tvBackgroundEnabledLeft[0] = { 0, 0, COLOR16(182 * 256), COLOR16(42 * 256), COLOR16(110 * 256), 255 * 256 };
-			tvBackgroundEnabledLeft[1] = { 0, 0, COLOR16(255 * 256), COLOR16(92 * 256), COLOR16(168 * 256), 255 * 256 };
-
-			tvBackgroundEnabledRight[0] = { 0, 0, COLOR16(210 * 256), COLOR16(54 * 256), COLOR16(130 * 256), 255 * 256 };
-			tvBackgroundEnabledRight[1] = { 0, 0, COLOR16(255 * 256), COLOR16(148 * 256), COLOR16(204 * 256), 255 * 256 };
-
-			m_crText = RGB(220, 200, 212);
-			m_crHighlightedText = RGB(255, 245, 250);
-			m_crTimeText = RGB(248, 226, 238);
-		} else {
-			ThemeRGB(45, 55, 60, R, G, B);
-			tvBufferingProgress[0] = { 0, 0, COLOR16(R * 256), COLOR16(G * 256), COLOR16(B * 256), 255 * 256 };
-			ThemeRGB(65, 70, 75, R, G, B);
-			tvBufferingProgress[1] = { 0, 0, COLOR16(R * 256), COLOR16(G * 256), COLOR16(B * 256), 255 * 256 };
-
-			ThemeRGB(0, 5, 10, R, G, B);
-			tvBackgroundEnabledLeft[0] = { 0, 0, COLOR16(R * 256), COLOR16(G * 256), COLOR16(B * 256), 255 * 256 };
-			ThemeRGB(105, 110, 115, R, G, B);
-			tvBackgroundEnabledLeft[1] = { 0, 0, COLOR16(R * 256), COLOR16(G * 256), COLOR16(B * 256), 255 * 256 };
-
-			ThemeRGB(0, 5, 10, R, G, B);
-			tvBackgroundEnabledRight[0] = { 0, 0, COLOR16(R * 256), COLOR16(G * 256), COLOR16(B * 256), 255 * 256 };
-			ThemeRGB(205, 210, 215, R, G, B);
-			tvBackgroundEnabledRight[1] = { 0, 0, COLOR16(R * 256), COLOR16(G * 256), COLOR16(B * 256), 255 * 256 };
-
-			m_crText = ThemeRGB(135, 140, 145);
-			m_crHighlightedText = ThemeRGB(205, 210, 215);
-			m_crTimeText = ThemeRGB(200, 205, 210);
-		}
+	if (s.bUseDarkTheme && m_pMainFrame->m_BackGroundGradient.Size() && s.nPeThemeMode == 0) {
+		ThemeRGB(s.nThemeRed, s.nThemeGreen, s.nThemeBlue, m_crBackground.R, m_crBackground.G, m_crBackground.B);
 	}
+	tvBackground[0] = toTv(bgTop);
+	tvBackground[1] = toTv(bgBot);
+
+	m_penPlayed1.DeleteObject();
+	m_penPlayed1.CreatePen(PS_SOLID, 0, border);
+
+	m_penPlayed2.DeleteObject();
+	m_penPlayed2.CreatePen(PS_SOLID, 0, accent);
+
+	m_penChapters.DeleteObject();
+	m_penChapters.CreatePen(PS_SOLID, 0, txt);
+
+	m_penRepeatAB.DeleteObject();
+	m_penRepeatAB.CreatePen(PS_SOLID, 0, RGB(230, 26, 78));
+
+	tvBufferingProgress[0] = toTv(bfTop);
+	tvBufferingProgress[1] = toTv(bfBot);
+
+	tvBackgroundEnabledLeft[0] = toTv(plTop);
+	tvBackgroundEnabledLeft[1] = toTv(plBot);
+
+	tvBackgroundEnabledRight[0] = toTv(accent);
+	tvBackgroundEnabledRight[1] = toTv(plBot);
+
+	m_crText = secTxt;
+	m_crHighlightedText = txt;
+	m_crTimeText = txt;
 }
 
 void CPlayerSeekBar::OnTimer(UINT_PTR nIDEvent)
