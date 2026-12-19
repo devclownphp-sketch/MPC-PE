@@ -110,6 +110,7 @@ fn stats_overlay_is_aligned_and_sanitizes_control_characters() {
         ahead_mb: 42.125,
         buf_mb: 128.0,
         theme_name: "Pink Dark\x1b\nInjected".to_string(),
+        ..LiveStatsSnapshot::default()
     };
 
     let overlay = format_stats_overlay(&snap);

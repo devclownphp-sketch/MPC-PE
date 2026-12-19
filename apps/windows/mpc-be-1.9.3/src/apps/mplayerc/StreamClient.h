@@ -120,6 +120,12 @@ public:
 		bool ytDlpEnabled = false,
 		const CStringW& ytDlpPath = L"");
 
+	bool StartArchiveSession(
+		const CStringW& archivePath,
+		CStringW& outBridgeUrl,
+		StreamMetadataInfo& outMeta,
+		CStringW& outError);
+
 	bool PollStatus(StreamMetricsInfo& outMetrics, StreamMetadataInfo* outMeta = nullptr);
 	bool SetBandwidthLimit(ULONGLONG bytesPerSec);
 	bool SetQualityMode(const CStringW& mode);

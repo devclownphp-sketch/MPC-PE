@@ -86,6 +86,7 @@ private:
 	bool IsMuted();
 	void SetMute(bool fMute = true);
 	int getHitButtonIdx(CPoint point);
+	void DrawStreamTelemetry(CDC* pDC);
 
 protected:
 	virtual BOOL PreCreateWindow(CREATESTRUCT& cs);

@@ -20,6 +20,11 @@ members = [
     "packages/pe-clipper",
     "packages/pe-ipc",
     "packages/pe-playlist",
+    "packages/pe-codec-probe",
+    "packages/pe-color",
+    "packages/pe-shm-bridge",
+    "packages/pe-shm-win",
+    "packages/pe-archive",
     "packages/pe-ffi",
     "packages/stream-core",
 ]

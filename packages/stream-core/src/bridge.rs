@@ -100,6 +100,11 @@ pub struct LocalBridge {
     state: Arc<BridgeState>,
     shutdown_rx: watch::Receiver<bool>,
     join_handle: Option<tokio::task::JoinHandle<()>>,
+    shm_mapping_name: Option<String>,
+    #[cfg(windows)]
+    shm_stop: Option<pe_shm_win::WinShmStopSignal>,
+    #[cfg(windows)]
+    shm_thread: Option<std::thread::JoinHandle<()>>,
 }
 
 impl LocalBridge {
@@ -183,11 +188,90 @@ impl LocalBridge {
             }
         });
 
+        let mut shm_mapping_name = None;
+        #[cfg(windows)]
+        let mut shm_stop = None;
+        #[cfg(windows)]
+        let mut shm_thread = None;
+
+        #[cfg(windows)]
+        if let Some(total_len) = state.session.metadata().content_length
+            && total_len > 0
+            && state.session.metadata().is_seekable
+            && state.session.metadata().range_verified
+            && let Ok(mut server) = pe_shm_win::WinShmServer::create(
+                &state.stream_token,
+                total_len,
+                pe_shm_bridge::DEFAULT_SHM_SLAB_BYTES,
+                true,
+            )
+        {
+            shm_mapping_name = Some(server.names().mapping.clone());
+            shm_stop = Some(server.stop_handle());
+            let rt_handle = tokio::runtime::Handle::current();
+            let shm_session = state.session.clone();
+            let shm_shutdown = state.shutdown_tx.subscribe();
+            let t_handle = std::thread::spawn(move || {
+                let mut active_epoch = shm_session.begin_playback_epoch();
+                let mut last_end: u64 = 0;
+                loop {
+                    if *shm_shutdown.borrow() || shm_session.is_cancelled() {
+                        break;
+                    }
+                    let res = server.serve_next(100, |req_off, dst| {
+                        let is_meta = shm_session.is_metadata_head_or_tail_offset(req_off);
+                        let role = if is_meta {
+                            ReadRole::Probe
+                        } else {
+                            let is_seq = req_off >= last_end
+                                && req_off <= last_end.saturating_add(8 * 1024 * 1024);
+                            if !is_seq && last_end > 0 {
+                                active_epoch = shm_session.begin_playback_epoch();
+                            }
+                            ReadRole::Playback {
+                                epoch: active_epoch,
+                            }
+                        };
+                        match rt_handle.block_on(shm_session.read_range_with_role(
+                            req_off,
+                            dst.len() as u64,
+                            role,
+                        )) {
+                            Ok(bytes) => {
+                                let n = bytes.len().min(dst.len());
+                                dst[..n].copy_from_slice(&bytes[..n]);
+                                if !is_meta {
+                                    last_end = req_off.saturating_add(n as u64);
+                                }
+                                Ok(n)
+                            }
+                            Err(StreamError::Cancelled) => Err(pe_shm_bridge::ShmError::Closed),
+                            Err(_) => Err(pe_shm_bridge::ShmError::OutOfBounds),
+                        }
+                    });
+                    if matches!(res, Err(pe_shm_bridge::ShmError::Closed)) {
+                        break;
+                    }
+                }
+                server.mark_closed();
+            });
+            shm_thread = Some(t_handle);
+        }
+
         Ok(Self {
             state,
             shutdown_rx,
             join_handle: Some(join_handle),
+            shm_mapping_name,
+            #[cfg(windows)]
+            shm_stop,
+            #[cfg(windows)]
+            shm_thread,
         })
+    }
+
+    pub fn shm_mapping_name(&self) -> Option<&str> {
+        self.shm_mapping_name.as_deref()
     }
 
     pub fn bridge_url(&self) -> String {
@@ -224,6 +308,15 @@ impl LocalBridge {
     pub async fn shutdown(mut self) {
         let _ = self.state.shutdown_tx.send(true);
         self.state.session.cancel();
+        #[cfg(windows)]
+        {
+            if let Some(sig) = self.shm_stop.take() {
+                sig.signal_stop();
+            }
+            if let Some(th) = self.shm_thread.take() {
+                let _ = th.join();
+            }
+        }
         if let Some(handle) = self.join_handle.take() {
             let _ = handle.await;
         }

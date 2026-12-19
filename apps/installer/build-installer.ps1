@@ -66,6 +66,8 @@ $rcCmd = "`"$vsDev`" -arch=amd64 -no_logo && rc.exe /nologo /fo `"$resFile`" `"$
 cmd /c $rcCmd
 if ($LASTEXITCODE -ne 0) { throw "Resource compilation failed." }
 
+Remove-Item (Join-Path $completeRoot "target\release\pe-installer-win.exe") -Force -ErrorAction SilentlyContinue
+(Get-Item (Join-Path $completeRoot "packages\pe-installer-win\src\main.rs")).LastWriteTime = Get-Date
 $rustCmd = "`"$vsDev`" -arch=amd64 -no_logo && cd /d `"$completeRoot`" && cargo +stable-x86_64-pc-windows-msvc rustc --release -p pe-installer-win --bin pe-installer-win -- -C `"link-arg=$resFile`""
 cmd /c $rustCmd
 if ($LASTEXITCODE -ne 0) { throw "Failed to compile Pure-Rust MPC-PE-Portable-Setup.exe" }

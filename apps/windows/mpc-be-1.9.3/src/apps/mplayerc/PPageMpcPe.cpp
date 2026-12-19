@@ -18,7 +18,9 @@ void CPPageMpcPe::DoDataExchange(CDataExchange* pDX)
 {
 	__super::DoDataExchange(pDX);
 	DDX_Control(pDX, IDC_PE_PAGE_THEME_COMBO, m_themeCombo);
+	DDX_Control(pDX, IDC_PE_PAGE_HUD_POS_COMBO, m_hudPosCombo);
 	DDX_Control(pDX, IDC_PE_PAGE_EQ_COMBO, m_eqCombo);
+	DDX_Control(pDX, IDC_PE_PAGE_HDR_NITS_COMBO, m_hdrNitsCombo);
 	DDX_Check(pDX, IDC_PE_PAGE_HUD_SHOW, m_bHudShow);
 	DDX_Check(pDX, IDC_PE_PAGE_HUD_DL, m_bHudDl);
 	DDX_Check(pDX, IDC_PE_PAGE_HUD_FWD, m_bHudFwd);
@@ -31,12 +33,17 @@ void CPPageMpcPe::DoDataExchange(CDataExchange* pDX)
 	DDX_Check(pDX, IDC_PE_PAGE_AUTOSKIP_CHK, m_bAutoSkip);
 	DDX_Check(pDX, IDC_PE_PAGE_NIGHTMODE_CHK, m_bNightMode);
 	DDX_Check(pDX, IDC_PE_PAGE_LOUDNESS_CHK, m_bLoudness);
+	DDX_Check(pDX, IDC_PE_PAGE_PITCH_CHK, m_bPitchSpeed);
+	DDX_Check(pDX, IDC_PE_PAGE_WATCHLATER_CHK, m_bWatchLater);
+	DDX_Check(pDX, IDC_PE_PAGE_TRACKRULES_CHK, m_bTrackRules);
 	DDX_Check(pDX, IDC_PE_PAGE_IPC_CHK, m_bIpcEnabled);
 }
 
 BEGIN_MESSAGE_MAP(CPPageMpcPe, CPPageBase)
 	ON_CBN_SELCHANGE(IDC_PE_PAGE_THEME_COMBO, OnAnySettingChanged)
+	ON_CBN_SELCHANGE(IDC_PE_PAGE_HUD_POS_COMBO, OnAnySettingChanged)
 	ON_CBN_SELCHANGE(IDC_PE_PAGE_EQ_COMBO, OnAnySettingChanged)
+	ON_CBN_SELCHANGE(IDC_PE_PAGE_HDR_NITS_COMBO, OnAnySettingChanged)
 	ON_EN_CHANGE(IDC_PE_PAGE_SEEK_DELAY_EDIT, OnAnySettingChanged)
 	ON_BN_CLICKED(IDC_PE_PAGE_HUD_SHOW, OnAnySettingChanged)
 	ON_BN_CLICKED(IDC_PE_PAGE_HUD_DL, OnAnySettingChanged)
@@ -49,6 +56,9 @@ BEGIN_MESSAGE_MAP(CPPageMpcPe, CPPageBase)
 	ON_BN_CLICKED(IDC_PE_PAGE_AUTOSKIP_CHK, OnAnySettingChanged)
 	ON_BN_CLICKED(IDC_PE_PAGE_NIGHTMODE_CHK, OnAnySettingChanged)
 	ON_BN_CLICKED(IDC_PE_PAGE_LOUDNESS_CHK, OnAnySettingChanged)
+	ON_BN_CLICKED(IDC_PE_PAGE_PITCH_CHK, OnAnySettingChanged)
+	ON_BN_CLICKED(IDC_PE_PAGE_WATCHLATER_CHK, OnAnySettingChanged)
+	ON_BN_CLICKED(IDC_PE_PAGE_TRACKRULES_CHK, OnAnySettingChanged)
 	ON_BN_CLICKED(IDC_PE_PAGE_IPC_CHK, OnAnySettingChanged)
 	ON_BN_CLICKED(IDC_PE_PAGE_OPEN_STREAM_BTN, OnBnClickedOpenStream)
 	ON_BN_CLICKED(IDC_PE_PAGE_CHECK_UPD_BTN, OnBnClickedCheckUpdates)
@@ -66,6 +76,11 @@ BOOL CPPageMpcPe::OnInitDialog()
 	m_themeCombo.AddString(L"Pink Light (Light Edition)");
 	m_themeCombo.SetCurSel(std::clamp(s.nPeThemeMode, 0, 2));
 
+	m_hudPosCombo.ResetContent();
+	m_hudPosCombo.AddString(L"Toolbar Gap (Default)");
+	m_hudPosCombo.AddString(L"Top-Right FlyBar");
+	m_hudPosCombo.SetCurSel(std::clamp(s.nStreamHudPos, 0, 1));
+
 	m_eqCombo.ResetContent();
 	m_eqCombo.AddString(L"Flat (Off)");
 	m_eqCombo.AddString(L"Cinema");
@@ -73,6 +88,26 @@ BOOL CPPageMpcPe::OnInitDialog()
 	m_eqCombo.AddString(L"Bass Boost");
 	m_eqCombo.AddString(L"Vocal Clarity");
 	m_eqCombo.SetCurSel(std::clamp(s.nPeEqPreset, 0, 4));
+
+	m_hdrNitsCombo.ResetContent();
+	m_hdrNitsCombo.AddString(L"Off (Full White)");
+	m_hdrNitsCombo.AddString(L"150 nits (Soft)");
+	m_hdrNitsCombo.AddString(L"200 nits (Default)");
+	m_hdrNitsCombo.AddString(L"250 nits");
+	m_hdrNitsCombo.AddString(L"300 nits (Bright)");
+	int nitsSel = 2;
+	if (s.nPeHdrSubNits == 0) {
+		nitsSel = 0;
+	} else if (s.nPeHdrSubNits <= 175) {
+		nitsSel = 1;
+	} else if (s.nPeHdrSubNits <= 225) {
+		nitsSel = 2;
+	} else if (s.nPeHdrSubNits <= 275) {
+		nitsSel = 3;
+	} else {
+		nitsSel = 4;
+	}
+	m_hdrNitsCombo.SetCurSel(nitsSel);
 
 	m_bHudShow = s.bStreamHudVisible ? TRUE : FALSE;
 	m_bHudDl = (s.uStreamHudMask & 0x01U) ? TRUE : FALSE;
@@ -86,6 +121,9 @@ BOOL CPPageMpcPe::OnInitDialog()
 	m_bAutoSkip = s.bPeAutoSkipChapters ? TRUE : FALSE;
 	m_bNightMode = s.bPeNightMode ? TRUE : FALSE;
 	m_bLoudness = s.bPeLoudnessNorm ? TRUE : FALSE;
+	m_bPitchSpeed = s.bPePitchSpeed ? TRUE : FALSE;
+	m_bWatchLater = s.bPeWatchLater ? TRUE : FALSE;
+	m_bTrackRules = s.bPeSmartTrackRules ? TRUE : FALSE;
 	m_bIpcEnabled = s.bPeIpcEnabled ? TRUE : FALSE;
 
 	UpdateData(FALSE);
@@ -101,6 +139,7 @@ BOOL CPPageMpcPe::OnApply()
 	const int newTheme = std::clamp(m_themeCombo.GetCurSel(), 0, 2);
 
 	s.bStreamHudVisible = (m_bHudShow != FALSE);
+	s.nStreamHudPos = std::clamp(m_hudPosCombo.GetCurSel(), 0, 1);
 	UINT mask = 0U;
 	if (m_bHudDl)   { mask |= 0x01U; }
 	if (m_bHudFwd)  { mask |= 0x02U; }
@@ -113,8 +152,13 @@ BOOL CPPageMpcPe::OnApply()
 	s.bPeAutoProfiles = (m_bAutoProfiles != FALSE);
 	s.bPeAutoSkipChapters = (m_bAutoSkip != FALSE);
 	s.nPeEqPreset = std::clamp(m_eqCombo.GetCurSel(), 0, 4);
+	static constexpr int kNitsMap[5] = { 0, 150, 200, 250, 300 };
+	s.nPeHdrSubNits = kNitsMap[std::clamp(m_hdrNitsCombo.GetCurSel(), 0, 4)];
 	s.bPeNightMode = (m_bNightMode != FALSE);
 	s.bPeLoudnessNorm = (m_bLoudness != FALSE);
+	s.bPePitchSpeed = (m_bPitchSpeed != FALSE);
+	s.bPeWatchLater = (m_bWatchLater != FALSE);
+	s.bPeSmartTrackRules = (m_bTrackRules != FALSE);
 	s.bPeIpcEnabled = (m_bIpcEnabled != FALSE);
 
 	if (auto* pMain = AfxGetMainFrame()) {
@@ -123,7 +167,11 @@ BOOL CPPageMpcPe::OnApply()
 		}
 		pMain->ApplyPeAudioDspLive();
 		pMain->SyncPeIpcServerState();
-		pMain->FlyBarSetPos();
+		pMain->RefreshStreamHudTargets();
+		CStringW curLow = pMain->GetCurFileName();
+		curLow.MakeLower();
+		const bool isHdrCur = (curLow.Find(L"hdr") >= 0 || curLow.Find(L"dolby") >= 0 || curLow.Find(L"dovi") >= 0 || curLow.Find(L".dv.") >= 0 || curLow.Find(L"hlg") >= 0);
+		pMain->ApplyPeHdrSubNitCapLive(s.nPeHdrSubNits > 0 && isHdrCur);
 	} else {
 		s.nPeThemeMode = newTheme;
 	}

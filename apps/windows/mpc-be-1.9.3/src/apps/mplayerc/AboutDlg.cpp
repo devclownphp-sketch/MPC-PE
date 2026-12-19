@@ -48,13 +48,13 @@ BOOL CAboutDlg::OnInitDialog()
 	__super::OnInitDialog();
 
 #ifdef _WIN64
-	m_appname += L" PE — Pink Edition (64-bit) by @code_ec";
+	m_appname = L"MPC-PE — Pink Edition (64-bit) by @code_ec";
 #else
-	m_appname += L" PE — Pink Edition by @code_ec";
+	m_appname = L"MPC-PE — Pink Edition by @code_ec";
 #endif
 
 	m_strVersionNumber.Append(MPC_VERSION_WSTR);
-	m_strVersionNumber.Append(L".2.4");
+	m_strVersionNumber.Append(L".1.2");
 	{
 		const CStringW ffiPath = GetProgramDir() + L"pe_ffi.dll";
 		if (HMODULE hPeFfi = ::LoadLibraryExW(ffiPath, nullptr, LOAD_WITH_ALTERED_SEARCH_PATH)) {

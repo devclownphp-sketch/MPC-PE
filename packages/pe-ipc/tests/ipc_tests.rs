@@ -161,7 +161,7 @@ fn rejects_missing_and_invalid_tokens_preserving_id() {
 #[test]
 fn response_constructors_round_trip() {
     let status = IpcPlayerStatus {
-        version: "1.9.3.2.4".to_string(),
+        version: "1.9.3.1.2".to_string(),
         playing: true,
         paused: false,
         position_ms: 12_500,

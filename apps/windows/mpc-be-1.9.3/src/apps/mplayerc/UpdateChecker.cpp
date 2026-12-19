@@ -34,8 +34,8 @@
 
 namespace
 {
-	constexpr LPCWSTR kStreamCoreCurrentVersion = L"1.9.3.2.4";
-	constexpr LPCSTR kStreamCoreCurrentVersionA = "1.9.3.2.4";
+	constexpr LPCWSTR kStreamCoreCurrentVersion = L"1.9.3.1.2";
+	constexpr LPCSTR kStreamCoreCurrentVersionA = "1.9.3.1.2";
 
 	void CloseUpdaterHandles(HANDLE& hProcess, HANDLE& hStdinWrite, HANDLE& hStdoutRead, bool terminate)
 	{

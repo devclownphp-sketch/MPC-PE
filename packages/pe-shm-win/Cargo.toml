@@ -1,0 +1,21 @@
+[package]
+name = "pe-shm-win"
+version = "0.1.0"
+edition = "2024"
+license = "GPL-3.0-only"
+description = "Isolated Windows Named Shared-Memory (CreateFileMappingW + Event) RAII transport for MPC-PE (Pink Edition)"
+
+[lib]
+name = "pe_shm_win"
+path = "src/lib.rs"
+
+[dependencies]
+pe-shm-bridge = { path = "../pe-shm-bridge" }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = [
+    "Win32_Foundation",
+    "Win32_Security",
+    "Win32_System_Memory",
+    "Win32_System_Threading",
+] }

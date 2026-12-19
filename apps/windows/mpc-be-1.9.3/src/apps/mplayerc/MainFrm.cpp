@@ -77,6 +77,9 @@
 #include "controls/DarkTabCtrl.h"
 #include <comdef.h>
 #include <dwmapi.h>
+#include <d3d11.h>
+#include <dxgi.h>
+#include <mmdeviceapi.h>
 
 #include "DIB.h"
 
@@ -145,7 +148,7 @@ static LPCWSTR s_strPlayerTitle = L"MPC-PE "
 #ifdef _WIN64
 	L"x64 "
 #endif
-	L"1.9.3.2.4"
+	L"1.9.3.1.2"
 	;
 
 /////////////////////////////////////////////////////////////////////////////
@@ -157,6 +160,8 @@ BEGIN_MESSAGE_MAP(CMainFrame, CFrameWnd)
 	ON_MESSAGE(WM_MPCVR_SWITCH_FULLSCREEN, OnMPCVRSwitchFullscreen)
 	ON_MESSAGE(WM_DXVASTATE_CHANGE, OnDXVAStateChange)
 	ON_MESSAGE(WM_OPEN_STREAM_QUEUE_DLG, OnOpenStreamQueueDlg)
+	ON_MESSAGE(WM_PE_IPC_CMD, OnPeIpcCommand)
+	ON_MESSAGE(WM_PE_AUDIO_DEVICE_CHANGED, OnPeAudioDeviceChanged)
 
 	ON_MESSAGE(WM_HANDLE_CMDLINE, HandleCmdLine)
 
@@ -837,6 +842,7 @@ int CMainFrame::OnCreate(LPCREATESTRUCT lpCreateStruct)
 	if (s.bPeIpcEnabled) {
 		SyncPeIpcServerState();
 	}
+	StartPeAudioDeviceWatcher();
 
 	m_fileDropTarget.Register(this);
 
@@ -1029,6 +1035,7 @@ void CMainFrame::OnClose()
 	KillTimer(TIMER_STREAM_SEEK_COALESCE);
 	StopActiveStreamSession();
 	StopPeIpcServer();
+	StopPeAudioDeviceWatcher();
 	DestroyOSDBar();
 	DestroyFlyBar();
 
@@ -2610,6 +2617,9 @@ void CMainFrame::OnTimer(UINT_PTR nIDEvent)
 						if (s.bPeAutoSkipChapters && rtDur > 10 * UNITS && GetMediaState() == State_Running) {
 							TrySkipChapterWithPeChapters(rtNow, rtDur, false);
 						}
+						if (!m_bActiveStreamSession && rtDur > 10 * UNITS && GetMediaState() == State_Running) {
+							PrewarmNextPlaylistItemIfNearEnd(rtNow, rtDur);
+						}
 						if (m_activeScannedIdx >= 0 && m_scannedPlayable.size() > 1 && rtDur > 10 * UNITS && !m_bNearEndPromptShown) {
 							if (rtDur - rtNow <= 30 * UNITS || rtNow >= (rtDur * 97) / 100) {
 								m_bNearEndPromptShown = true;
@@ -2650,6 +2660,9 @@ void CMainFrame::OnTimer(UINT_PTR nIDEvent)
 						m_wndStatusBar.SetStatusTimer((m_bStreamSeekPending && GetPlaybackMode() == PM_FILE) ? m_rtStreamPendingSeek : rtNow, rtDur, s.bShowMilliSecs || m_wndSubresyncBar.IsWindowVisible(), GetTimeFormat());
 						if (s.bPeAutoSkipChapters && rtDur > 10 * UNITS && GetMediaState() == State_Running) {
 							TrySkipChapterWithPeChapters(rtNow, rtDur, false);
+						}
+						if (!m_bActiveStreamSession && rtDur > 10 * UNITS && GetMediaState() == State_Running) {
+							PrewarmNextPlaylistItemIfNearEnd(rtNow, rtDur);
 						}
 						if (m_activeScannedIdx >= 0 && m_scannedPlayable.size() > 1 && rtDur > 10 * UNITS && !m_bNearEndPromptShown) {
 							if (rtDur - rtNow <= 30 * UNITS || rtNow >= (rtDur * 97) / 100) {
@@ -3098,31 +3111,11 @@ void CMainFrame::OnTimer(UINT_PTR nIDEvent)
 			if (m_bActiveStreamSession) {
 				if (!QueryActiveStreamMetrics(m_activeStreamMetrics) || !m_activeStreamMetrics.active) {
 					KillTimer(TIMER_STREAM_METRICS);
-				} else {
-					const double rxMbps = (m_activeStreamMetrics.rxBytesPerSec * 8.0) / 1000000.0;
-					const double rxMBs = m_activeStreamMetrics.rxBytesPerSec / 1000000.0;
-					const double txKBs = m_activeStreamMetrics.txBytesPerSec / 1000.0;
-					const double bufMB = static_cast<double>(m_activeStreamMetrics.bufferedBytes) / 1000000.0;
-					const double fwdMB = static_cast<double>(m_activeStreamMetrics.aheadBytes) / 1000000.0;
-					CStringW msg;
-					msg.Format(
-						L"Ping: %llums | DL: %.1f Mbps (%.2f MB/s) | UL: %.1f KB/s | Fwd: %.0f MB | Buf: %.0f MB",
-						m_activeStreamMetrics.pingMs,
-						rxMbps,
-						rxMBs,
-						txKBs,
-						fwdMB,
-						bufMB);
-					SetStatusMessage(msg);
-					if (::IsWindow(m_wndFlyBar.GetSafeHwnd()) && m_wndFlyBar.IsWindowVisible()) {
-						m_wndFlyBar.Invalidate(FALSE);
-					}
 				}
+				RefreshStreamHudTargets();
 			} else {
 				KillTimer(TIMER_STREAM_METRICS);
-				if (::IsWindow(m_wndFlyBar.GetSafeHwnd()) && m_wndFlyBar.IsWindowVisible()) {
-					m_wndFlyBar.Invalidate(FALSE);
-				}
+				RefreshStreamHudTargets();
 			}
 			break;
 		case TIMER_STREAM_SEEK_COALESCE:
@@ -4668,10 +4661,28 @@ void CMainFrame::OnFilePostOpenMedia(std::unique_ptr<OpenMediaData>& pOMD)
 	ASSERT(m_eMediaLoadState == MLS_LOADING);
 	SetLoadState(MLS_LOADED);
 	m_rtLastAutoSkipTarget = -1;
+	m_strLastPrewarmedPath.Empty();
+	UpdatePeReplayGainAndDisplaySync();
 	ApplyPeAudioDspLive();
 	if (AfxGetAppSettings().bPeAutoProfiles) {
 		ApplySmartAutoProfileOnLoad();
 	}
+	if (AfxGetAppSettings().bPeSmartTrackRules) {
+		ApplySmartTrackRulesOnLoad();
+	}
+	if (AfxGetAppSettings().bPeWatchLater && !m_bActiveStreamSession) {
+		RestoreLocalWatchLaterOnLoad(false);
+	}
+	{
+		CStringW tLower = GetCurFileName();
+		if (m_bActiveStreamSession && !m_activeStreamMeta.movieTitle.IsEmpty()) {
+			tLower = m_activeStreamMeta.movieTitle;
+		}
+		tLower.MakeLower();
+		const bool isHdr = (tLower.Find(L"hdr") >= 0 || tLower.Find(L"dolby") >= 0 || tLower.Find(L"dovi") >= 0 || tLower.Find(L".dv.") >= 0 || tLower.Find(L"hlg") >= 0);
+		ApplyPeHdrSubNitCapLive(isHdr);
+	}
+	PushPeIpcStatusUpdate();
 
 	// destroy invisible top-level d3dfs window if there is no video renderer
 	if (IsD3DFullScreenMode() && !m_pD3DFS) {
@@ -5847,6 +5858,94 @@ ULONGLONG CMainFrame::GetActiveDurationSeconds() const
 		}
 	}
 	return 0;
+}
+
+CStringW CMainFrame::FormatStreamFwdString() const
+{
+	const double fwdMB = static_cast<double>(m_activeStreamMetrics.aheadBytes) / 1000000.0;
+	ULONGLONG durSec = GetActiveDurationSeconds();
+	if (durSec == 0 && m_activeStreamMeta.hasDuration && m_activeStreamMeta.durationSeconds > 1.0) {
+		durSec = static_cast<ULONGLONG>(m_activeStreamMeta.durationSeconds);
+	}
+	CStringW fwdTimeStr;
+	if (durSec > 0 && m_activeStreamMeta.contentLength > 0 && m_activeStreamMetrics.aheadBytes > 0) {
+		const double avgBps = static_cast<double>(m_activeStreamMeta.contentLength) / static_cast<double>(durSec);
+		if (avgBps > 1000.0) {
+			const ULONGLONG fwdSec = static_cast<ULONGLONG>(static_cast<double>(m_activeStreamMetrics.aheadBytes) / avgBps);
+			if (fwdSec >= 60) {
+				fwdTimeStr.Format(L" (%llum%02llus)", fwdSec / 60ULL, fwdSec % 60ULL);
+			} else {
+				fwdTimeStr.Format(L" (%llus)", fwdSec);
+			}
+		}
+	}
+	CStringW fwdStr;
+	if (fwdMB >= 1000.0) {
+		fwdStr.Format(L"%.2f GB%s", fwdMB / 1000.0, fwdTimeStr.GetString());
+	} else {
+		fwdStr.Format(L"%.0f MB%s", fwdMB, fwdTimeStr.GetString());
+	}
+	return fwdStr;
+}
+
+CStringW CMainFrame::FormatStreamTelemetryLine() const
+{
+	const CAppSettings& s = AfxGetAppSettings();
+	const UINT mask = s.uStreamHudMask;
+	if (!s.bStreamHudVisible || (mask & 0x1FU) == 0 || !m_bActiveStreamSession) {
+		return CStringW();
+	}
+	auto appendPart = [](CStringW& line, const CStringW& part) {
+		if (!line.IsEmpty()) {
+			line += L" | ";
+		}
+		line += part;
+	};
+	const double rxMbps = (m_activeStreamMetrics.rxBytesPerSec * 8.0) / 1000000.0;
+	const double rxMBs = m_activeStreamMetrics.rxBytesPerSec / 1000000.0;
+	const double txKBs = m_activeStreamMetrics.txBytesPerSec / 1000.0;
+	const double bufMB = static_cast<double>(m_activeStreamMetrics.bufferedBytes) / 1000000.0;
+
+	CStringW out;
+	if ((mask & 0x04U) != 0) {
+		CStringW p;
+		p.Format(L"Ping: %llums", m_activeStreamMetrics.pingMs);
+		appendPart(out, p);
+	}
+	if ((mask & 0x01U) != 0) {
+		CStringW p;
+		p.Format(L"DL: %.1f Mbps (%.2f MB/s)", rxMbps, rxMBs);
+		appendPart(out, p);
+	}
+	if ((mask & 0x08U) != 0) {
+		CStringW p;
+		p.Format(L"UL: %.1f KB/s", txKBs);
+		appendPart(out, p);
+	}
+	if ((mask & 0x02U) != 0) {
+		CStringW p;
+		p.Format(L"Fwd: %s", FormatStreamFwdString().GetString());
+		appendPart(out, p);
+	}
+	if ((mask & 0x10U) != 0) {
+		CStringW p;
+		p.Format(L"Buf: %.0f MB", bufMB);
+		appendPart(out, p);
+	}
+	return out;
+}
+
+void CMainFrame::RefreshStreamHudTargets()
+{
+	if (::IsWindow(m_wndToolBar.GetSafeHwnd())) {
+		m_wndToolBar.Invalidate(FALSE);
+	}
+	if (::IsWindow(m_wndFlyBar.GetSafeHwnd())) {
+		FlyBarSetPos();
+		if (m_wndFlyBar.IsWindowVisible()) {
+			m_wndFlyBar.Invalidate(FALSE);
+		}
+	}
 }
 
 void CMainFrame::OnUpdateFileOpen(CCmdUI* pCmdUI)
@@ -18401,6 +18500,11 @@ void CMainFrame::CloseMedia(BOOL bNextIsOpened/* = FALSE*/)
 		return;
 	}
 
+	if (AfxGetAppSettings().bPeWatchLater) {
+		SaveLocalWatchLaterOnClose();
+	}
+	ApplyPeHdrSubNitCapLive(false);
+
 	DLog(L"CMainFrame::CloseMedia() : start");
 
 	if (m_pFilterPropSheet) {
@@ -22150,11 +22254,114 @@ void CMainFrame::ApplyPeThemePresetLive(int mode)
 	m_OSD.DisplayMessage(OSD_TOPLEFT, label, 2500);
 }
 
+void CMainFrame::UpdatePeReplayGainAndDisplaySync()
+{
+	m_fPeReplayGainLinear = 1.0f;
+	m_dPeClockSyncRatio = 1.0;
+
+	float trackGainDb = std::numeric_limits<float>::quiet_NaN();
+	float trackPeak = 1.0f;
+
+	if (m_pGB) {
+		BeginEnumFilters(m_pGB, pEF, pBF) {
+			if (CComQIPtr<IDSMPropertyBag> pPB = pBF) {
+				CComBSTR bGain, bPeak;
+				if (SUCCEEDED(pPB->GetProperty(L"REPLAYGAIN_TRACK_GAIN", &bGain)) && bGain.Length() > 0) {
+					trackGainDb = static_cast<float>(_wtof(bGain.m_str));
+				}
+				if (SUCCEEDED(pPB->GetProperty(L"REPLAYGAIN_TRACK_PEAK", &bPeak)) && bPeak.Length() > 0) {
+					const float pk = static_cast<float>(_wtof(bPeak.m_str));
+					if (pk > 0.0f && pk <= 8.0f) {
+						trackPeak = pk;
+					}
+				}
+				if (std::isfinite(trackGainDb)) {
+					break;
+				}
+			}
+		}
+		EndEnumFilters;
+	}
+
+	const CStringW ffiPath = GetProgramDir() + L"pe_ffi.dll";
+	HMODULE hPeFfi = ::LoadLibraryExW(ffiPath, nullptr, LOAD_WITH_ALTERED_SEARCH_PATH);
+	if (!hPeFfi) {
+		return;
+	}
+	if (std::isfinite(trackGainDb)) {
+		using PeRgFn = float(__cdecl*)(float, float, float);
+		auto fnRg = reinterpret_cast<PeRgFn>(::GetProcAddress(hPeFfi, "pe_audio_replaygain_linear_from_db"));
+		if (fnRg) {
+			m_fPeReplayGainLinear = fnRg(trackGainDb, trackPeak, 0.0f);
+		}
+	}
+	using PeSyncFn = double(__cdecl*)(double, double);
+	auto fnSync = reinterpret_cast<PeSyncFn>(::GetProcAddress(hPeFfi, "pe_audio_display_sync_ratio"));
+	if (fnSync) {
+		double videoFps = 0.0;
+		if (m_pBV) {
+			REFTIME avgTime = 0.0;
+			if (SUCCEEDED(m_pBV->get_AvgTimePerFrame(&avgTime)) && avgTime > 0.001) {
+				videoFps = 1.0 / avgTime;
+			}
+		}
+		DEVMODEW dm = {};
+		dm.dmSize = sizeof(dm);
+		double dispHz = 60.0;
+		if (::EnumDisplaySettingsW(nullptr, ENUM_CURRENT_SETTINGS, &dm) && dm.dmDisplayFrequency >= 20) {
+			dispHz = static_cast<double>(dm.dmDisplayFrequency);
+		}
+		if (videoFps >= 10.0) {
+			m_dPeClockSyncRatio = fnSync(videoFps, dispHz);
+		}
+	}
+	::FreeLibrary(hPeFfi);
+}
+
+void CMainFrame::PrewarmNextPlaylistItemIfNearEnd(REFERENCE_TIME rtNow, REFERENCE_TIME rtDur)
+{
+	if (m_bActiveStreamSession || rtDur <= 10 * UNITS || (rtDur - rtNow) > 6 * UNITS) {
+		return;
+	}
+	if (m_wndPlaylistBar.GetCount() <= 1) {
+		return;
+	}
+	auto& pl = m_wndPlaylistBar.GetCurPlayList();
+	POSITION pos = pl.GetPos();
+	if (!pos) {
+		return;
+	}
+	pl.GetNext(pos);
+	if (!pos) {
+		return;
+	}
+	const CPlaylistItem& nextItem = pl.GetAt(pos);
+	if (!nextItem.m_fi.Valid()) {
+		return;
+	}
+	const CStringW nextPath = nextItem.m_fi.GetPath();
+	if (nextPath.IsEmpty() || ::PathIsURLW(nextPath) || nextPath == m_strLastPrewarmedPath) {
+		return;
+	}
+	m_strLastPrewarmedPath = nextPath;
+	std::wstring pathCopy(nextPath.GetString());
+	std::thread([pathCopy]() {
+		HANDLE h = ::CreateFileW(pathCopy.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, FILE_FLAG_SEQUENTIAL_SCAN, nullptr);
+		if (h != INVALID_HANDLE_VALUE) {
+			std::vector<BYTE> warm(256 * 1024);
+			DWORD rd = 0;
+			::ReadFile(h, warm.data(), static_cast<DWORD>(warm.size()), &rd, nullptr);
+			::CloseHandle(h);
+		}
+	}).detach();
+}
+
 void CMainFrame::ApplyPeAudioDspLive()
 {
 	const CAppSettings& s = AfxGetAppSettings();
 	if (CComQIPtr<IAudioSwitcherFilter> pASF = m_pSwitcherFilter.p) {
 		pASF->SetPeAudioDsp(s.nPeEqPreset, s.bPeNightMode, s.bPeLoudnessNorm);
+		pASF->SetPeAudioDspEx(m_dPePitchSpeedRate, s.bPePitchSpeed, m_fPeReplayGainLinear, m_dPeClockSyncRatio);
 	}
 }
 
@@ -22568,12 +22775,16 @@ void CMainFrame::CleanOrResyncSubtitleFile(bool stripSdh, double srcFps, double 
 
 void CMainFrame::StopPeIpcServer()
 {
+	m_bPeIpcStop.store(true);
 	if (m_hPeIpcStdin) {
 		const char* stopLine = "stop\n";
 		DWORD wrote = 0;
 		::WriteFile(m_hPeIpcStdin, stopLine, 5, &wrote, nullptr);
 		::CloseHandle(m_hPeIpcStdin);
 		m_hPeIpcStdin = nullptr;
+	}
+	if (m_hPeIpcStdout) {
+		::CancelIoEx(m_hPeIpcStdout, nullptr);
 	}
 	if (m_hPeIpcProc) {
 		if (::WaitForSingleObject(m_hPeIpcProc, 1500) == WAIT_TIMEOUT) {
@@ -22582,8 +22793,113 @@ void CMainFrame::StopPeIpcServer()
 		::CloseHandle(m_hPeIpcProc);
 		m_hPeIpcProc = nullptr;
 	}
+	if (m_peIpcReaderThread.joinable()) {
+		m_peIpcReaderThread.join();
+	}
+	if (m_hPeIpcStdout) {
+		::CloseHandle(m_hPeIpcStdout);
+		m_hPeIpcStdout = nullptr;
+	}
 	m_strPeIpcAddr.Empty();
 	m_strPeIpcToken.Empty();
+}
+
+void CMainFrame::PushPeIpcStatusUpdate()
+{
+	if (!m_hPeIpcStdin) {
+		return;
+	}
+	const bool playing = (m_eMediaLoadState == MLS_LOADED && GetMediaState() == State_Running);
+	const bool paused = (m_eMediaLoadState == MLS_LOADED && GetMediaState() == State_Paused);
+	int64_t posMs = 0;
+	int64_t durMs = 0;
+	if (m_pMS && m_eMediaLoadState == MLS_LOADED) {
+		REFERENCE_TIME cur = 0, dur = 0;
+		if (SUCCEEDED(m_pMS->GetCurrentPosition(&cur)) && cur > 0) {
+			posMs = static_cast<int64_t>(cur / 10000LL);
+		}
+		if (SUCCEEDED(m_pMS->GetDuration(&dur)) && dur > 0) {
+			durMs = static_cast<int64_t>(dur / 10000LL);
+		}
+	}
+	const int vol = std::clamp(m_wndToolBar.Volume, 0, 100);
+	CStringW titleW = GetCurFileName();
+	if (m_bActiveStreamSession && !m_activeStreamMeta.movieTitle.IsEmpty()) {
+		titleW = m_activeStreamMeta.movieTitle;
+	} else if (!titleW.IsEmpty()) {
+		titleW = GetFileName(titleW);
+	}
+	CStringA line;
+	line.Format(
+		"{\"status_update\":{\"version\":\"1.9.3.1.2\",\"playing\":%s,\"paused\":%s,\"position_ms\":%lld,\"duration_ms\":%lld,\"volume\":%d,\"title\":\"%s\"}}\n",
+		playing ? "true" : "false",
+		paused ? "true" : "false",
+		posMs,
+		durMs,
+		vol,
+		PeJsonEscape(PeWideToUtf8(titleW)).c_str());
+	DWORD wrote = 0;
+	::WriteFile(m_hPeIpcStdin, line.GetString(), static_cast<DWORD>(line.GetLength()), &wrote, nullptr);
+}
+
+LRESULT CMainFrame::OnPeIpcCommand(WPARAM, LPARAM lParam)
+{
+	std::unique_ptr<std::string> pEvt(reinterpret_cast<std::string*>(lParam));
+	if (!pEvt || pEvt->empty()) {
+		return 0;
+	}
+	const std::string& raw = *pEvt;
+	if (raw.find("\"Play\"") != std::string::npos) {
+		OnPlayPlay();
+	} else if (raw.find("\"Pause\"") != std::string::npos) {
+		OnPlayPause();
+	} else if (raw.find("\"TogglePause\"") != std::string::npos) {
+		OnPlayPlayPause();
+	} else if (raw.find("\"Stop\"") != std::string::npos) {
+		OnPlayStop();
+	} else if (raw.find("\"NextItem\"") != std::string::npos) {
+		SendMessageW(WM_COMMAND, ID_NAVIGATE_SKIPFORWARD);
+	} else if (raw.find("\"PrevItem\"") != std::string::npos) {
+		SendMessageW(WM_COMMAND, ID_NAVIGATE_SKIPBACK);
+	} else if (raw.find("\"SeekMs\"") != std::string::npos) {
+		const size_t colon = raw.find("SeekMs");
+		const size_t numPos = raw.find_first_of("0123456789", colon);
+		if (numPos != std::string::npos) {
+			const LONGLONG ms = _atoi64(raw.c_str() + numPos);
+			SeekTo(ms * 10000LL);
+		}
+	} else if (raw.find("\"SeekRelativeMs\"") != std::string::npos) {
+		const size_t colon = raw.find("SeekRelativeMs");
+		const size_t numPos = raw.find_first_of("-0123456789", colon);
+		if (numPos != std::string::npos && m_pMS) {
+			const LONGLONG deltaMs = _atoi64(raw.c_str() + numPos);
+			REFERENCE_TIME cur = 0;
+			if (SUCCEEDED(m_pMS->GetCurrentPosition(&cur))) {
+				SeekTo(std::max<REFERENCE_TIME>(0, cur + deltaMs * 10000LL));
+			}
+		}
+	} else if (raw.find("\"SetVolume\"") != std::string::npos) {
+		const size_t colon = raw.find("SetVolume");
+		const size_t numPos = raw.find_first_of("0123456789", colon);
+		if (numPos != std::string::npos) {
+			const int vol = std::clamp(atoi(raw.c_str() + numPos), 0, 100);
+			m_wndToolBar.Volume = vol;
+		}
+	} else if (raw.find("\"SetTheme\"") != std::string::npos) {
+		const size_t colon = raw.find("SetTheme");
+		const size_t numPos = raw.find_first_of("012", colon);
+		if (raw.find("pink_dark") != std::string::npos) {
+			ApplyPeThemePresetLive(1);
+		} else if (raw.find("pink_light") != std::string::npos) {
+			ApplyPeThemePresetLive(2);
+		} else if (numPos != std::string::npos) {
+			ApplyPeThemePresetLive(std::clamp(raw[numPos] - '0', 0, 2));
+		} else {
+			ApplyPeThemePresetLive(0);
+		}
+	}
+	PushPeIpcStatusUpdate();
+	return 0;
 }
 
 void CMainFrame::SyncPeIpcServerState()
@@ -22597,6 +22913,7 @@ void CMainFrame::SyncPeIpcServerState()
 		return;
 	}
 	StopPeIpcServer();
+	m_bPeIpcStop.store(false);
 
 	const CStringW exePath = CStreamClient::FindStreamCoreExe();
 	if (exePath.IsEmpty() || !::PathFileExistsW(exePath)) {
@@ -22655,27 +22972,544 @@ void CMainFrame::SyncPeIpcServerState()
 			break;
 		}
 	}
-	::CloseHandle(hOutR);
 
 	std::string addrUtf8;
 	std::string tokUtf8;
 	if (PeExtractJsonStr(line, "control_url", addrUtf8) && PeExtractJsonStr(line, "control_token", tokUtf8)) {
 		m_hPeIpcProc = pi.hProcess;
 		m_hPeIpcStdin = hInW;
+		m_hPeIpcStdout = hOutR;
 		m_strPeIpcAddr = PeUtf8ToWide(addrUtf8);
 		m_strPeIpcToken = PeUtf8ToWide(tokUtf8);
+		HWND hWndTarget = GetSafeHwnd();
+		m_peIpcReaderThread = std::thread([this, hOutR, hWndTarget]() {
+			std::string evtLine;
+			char c = 0;
+			DWORD n = 0;
+			while (!m_bPeIpcStop.load() && ::ReadFile(hOutR, &c, 1, &n, nullptr) && n == 1) {
+				if (c == '\n') {
+					if (evtLine.find("\"ipc_event\"") != std::string::npos && ::IsWindow(hWndTarget)) {
+						auto* payload = new std::string(evtLine);
+						::PostMessageW(hWndTarget, WM_PE_IPC_CMD, 0, reinterpret_cast<LPARAM>(payload));
+					}
+					evtLine.clear();
+				} else if (c != '\r' && evtLine.size() < 8192) {
+					evtLine.push_back(c);
+				}
+			}
+		});
+		PushPeIpcStatusUpdate();
 		CStringW msg;
 		msg.Format(L"MPC-PE Loopback JSON-RPC Ready: %s", m_strPeIpcAddr.GetString());
 		m_OSD.DisplayMessage(OSD_TOPLEFT, msg, 3000);
 	} else {
+		::CloseHandle(hOutR);
 		::CloseHandle(hInW);
 		::TerminateProcess(pi.hProcess, 0);
 		::CloseHandle(pi.hProcess);
 	}
 }
 
+CStringA CMainFrame::ProbeLocalGpuCapsJson()
+{
+	if (!m_strCachedGpuCapsJson.IsEmpty()) {
+		return m_strCachedGpuCapsJson;
+	}
+	CStringW adapterName = L"Unknown GPU";
+	const char* vendorStr = "unknown";
+	bool h264 = false, hevc8 = false, hevc10 = false, av18 = false, av110 = false;
+	bool vp98 = false, vp910 = false, mpeg2 = false, vc1 = false;
+
+	HMODULE hDxgi = ::LoadLibraryW(L"dxgi.dll");
+	HMODULE hD3d11 = ::LoadLibraryW(L"d3d11.dll");
+	if (hDxgi && hD3d11) {
+		using CreateFactory1Fn = HRESULT(WINAPI*)(REFIID, void**);
+		using D3D11CreateDevFn = HRESULT(WINAPI*)(IDXGIAdapter*, D3D_DRIVER_TYPE, HMODULE, UINT, const D3D_FEATURE_LEVEL*, UINT, UINT, ID3D11Device**, D3D_FEATURE_LEVEL*, ID3D11DeviceContext**);
+		auto fnFac = reinterpret_cast<CreateFactory1Fn>(::GetProcAddress(hDxgi, "CreateDXGIFactory1"));
+		auto fnDev = reinterpret_cast<D3D11CreateDevFn>(::GetProcAddress(hD3d11, "D3D11CreateDevice"));
+		if (fnFac && fnDev) {
+			CComPtr<IDXGIFactory1> pFactory;
+			if (SUCCEEDED(fnFac(__uuidof(IDXGIFactory1), reinterpret_cast<void**>(&pFactory))) && pFactory) {
+				CComPtr<IDXGIAdapter1> pAdapter;
+				if (SUCCEEDED(pFactory->EnumAdapters1(0, &pAdapter)) && pAdapter) {
+					DXGI_ADAPTER_DESC1 desc = {};
+					if (SUCCEEDED(pAdapter->GetDesc1(&desc))) {
+						adapterName = desc.Description;
+						if (desc.VendorId == 0x1002 || desc.VendorId == 0x1022) {
+							vendorStr = "amd";
+						} else if (desc.VendorId == 0x10DE) {
+							vendorStr = "nvidia";
+						} else if (desc.VendorId == 0x8086) {
+							vendorStr = "intel";
+						} else if (desc.VendorId == 0x1414) {
+							vendorStr = "software";
+						}
+					}
+					CComPtr<ID3D11Device> pDevice;
+					D3D_FEATURE_LEVEL fl = D3D_FEATURE_LEVEL_11_0;
+					if (SUCCEEDED(fnDev(pAdapter, D3D_DRIVER_TYPE_UNKNOWN, nullptr, D3D11_CREATE_DEVICE_VIDEO_SUPPORT, nullptr, 0, D3D11_SDK_VERSION, &pDevice, &fl, nullptr)) && pDevice) {
+						CComQIPtr<ID3D11VideoDevice> pVideoDev = pDevice;
+						if (pVideoDev) {
+							static const GUID kAv1Main = { 0xb8be4ccb, 0xcf53, 0x46ba, { 0x8d, 0x59, 0xd6, 0xb8, 0xa6, 0xda, 0x5d, 0x2a } };
+							const UINT cnt = pVideoDev->GetVideoDecoderProfileCount();
+							for (UINT i = 0; i < cnt; ++i) {
+								GUID g = {};
+								if (SUCCEEDED(pVideoDev->GetVideoDecoderProfile(i, &g))) {
+									BOOL ok8 = FALSE;
+									BOOL ok10 = FALSE;
+									if (g == D3D11_DECODER_PROFILE_H264_VLD_NOFGT && SUCCEEDED(pVideoDev->CheckVideoDecoderFormat(&g, DXGI_FORMAT_NV12, &ok8)) && ok8) {
+										h264 = true;
+									} else if (g == D3D11_DECODER_PROFILE_HEVC_VLD_MAIN && SUCCEEDED(pVideoDev->CheckVideoDecoderFormat(&g, DXGI_FORMAT_NV12, &ok8)) && ok8) {
+										hevc8 = true;
+									} else if (g == D3D11_DECODER_PROFILE_HEVC_VLD_MAIN10 && SUCCEEDED(pVideoDev->CheckVideoDecoderFormat(&g, DXGI_FORMAT_P010, &ok10)) && ok10) {
+										hevc10 = true;
+									} else if (g == kAv1Main) {
+										if (SUCCEEDED(pVideoDev->CheckVideoDecoderFormat(&g, DXGI_FORMAT_NV12, &ok8)) && ok8) {
+											av18 = true;
+										}
+										if (SUCCEEDED(pVideoDev->CheckVideoDecoderFormat(&g, DXGI_FORMAT_P010, &ok10)) && ok10) {
+											av110 = true;
+										}
+									} else if (g == D3D11_DECODER_PROFILE_VP9_VLD_PROFILE0 && SUCCEEDED(pVideoDev->CheckVideoDecoderFormat(&g, DXGI_FORMAT_NV12, &ok8)) && ok8) {
+										vp98 = true;
+									} else if (g == D3D11_DECODER_PROFILE_VP9_VLD_10BIT_PROFILE2 && SUCCEEDED(pVideoDev->CheckVideoDecoderFormat(&g, DXGI_FORMAT_P010, &ok10)) && ok10) {
+										vp910 = true;
+									} else if (g == D3D11_DECODER_PROFILE_MPEG2_VLD) {
+										mpeg2 = true;
+									} else if (g == D3D11_DECODER_PROFILE_VC1_VLD) {
+										vc1 = true;
+									}
+								}
+							}
+						}
+					}
+				}
+			}
+		}
+	}
+	if (hD3d11) ::FreeLibrary(hD3d11);
+	if (hDxgi) ::FreeLibrary(hDxgi);
+
+	m_strCachedGpuCapsJson.Format(
+		"{\"adapter_name\":\"%s\",\"vendor\":\"%s\",\"h264_8bit_420\":%s,\"h264_10bit\":false,"
+		"\"hevc_8bit_420\":%s,\"hevc_10bit_420\":%s,\"hevc_12bit_420\":false,\"hevc_10bit_422\":false,"
+		"\"hevc_10bit_444\":false,\"av1_8bit_420\":%s,\"av1_10bit_420\":%s,\"vp9_8bit_420\":%s,"
+		"\"vp9_10bit_420\":%s,\"mpeg2_8bit\":%s,\"vc1_8bit\":%s,\"vvc_10bit\":false,\"max_width\":7680,\"max_height\":4320}",
+		PeJsonEscape(PeWideToUtf8(adapterName)).c_str(),
+		vendorStr,
+		h264 ? "true" : "false",
+		hevc8 ? "true" : "false",
+		hevc10 ? "true" : "false",
+		av18 ? "true" : "false",
+		av110 ? "true" : "false",
+		vp98 ? "true" : "false",
+		vp910 ? "true" : "false",
+		mpeg2 ? "true" : "false",
+		vc1 ? "true" : "false");
+	return m_strCachedGpuCapsJson;
+}
+
+void CMainFrame::ShowPeGpuCapabilityReport()
+{
+	const CStringA capsJson = ProbeLocalGpuCapsJson();
+	std::string adapter;
+	PeExtractJsonStr(std::string(capsJson.GetString()), "adapter_name", adapter);
+	CStringW msg;
+	msg.Format(
+		L"MPC-PE GPU Hardware Decoder Probe\nAdapter: %s\nH.264 8b: %s | HEVC 8b/10b: %s/%s | AV1 8b/10b: %s/%s | VP9 8b/10b: %s/%s",
+		PeUtf8ToWide(adapter).GetString(),
+		capsJson.Find("\"h264_8bit_420\":true") >= 0 ? L"HW" : L"SW",
+		capsJson.Find("\"hevc_8bit_420\":true") >= 0 ? L"HW" : L"SW",
+		capsJson.Find("\"hevc_10bit_420\":true") >= 0 ? L"HW" : L"SW",
+		capsJson.Find("\"av1_8bit_420\":true") >= 0 ? L"HW" : L"SW",
+		capsJson.Find("\"av1_10bit_420\":true") >= 0 ? L"HW" : L"SW",
+		capsJson.Find("\"vp9_8bit_420\":true") >= 0 ? L"HW" : L"SW",
+		capsJson.Find("\"vp9_10bit_420\":true") >= 0 ? L"HW" : L"SW");
+	m_OSD.DisplayMessage(OSD_TOPLEFT, msg, 7000);
+}
+
+void CMainFrame::ApplySmartTrackRulesOnLoad()
+{
+	if (m_ssarray.empty()) {
+		return;
+	}
+	std::string audioArr = "[";
+	std::string subArr = "[";
+	bool firstA = true;
+	bool firstS = true;
+	std::vector<std::pair<IAMStreamSelect*, DWORD>> audioRealIdx;
+	std::vector<std::pair<IAMStreamSelect*, DWORD>> subRealIdx;
+
+	for (auto& spSS : m_ssarray) {
+		if (!spSS) {
+			continue;
+		}
+		DWORD count = 0;
+		if (FAILED(spSS->Count(&count)) || count == 0) {
+			continue;
+		}
+		for (DWORD i = 0; i < count; ++i) {
+			DWORD flags = 0;
+			DWORD group = 0;
+			LCID lcid = 0;
+			LPWSTR pName = nullptr;
+			if (FAILED(spSS->Info(i, nullptr, &flags, &lcid, &group, &pName, nullptr, nullptr))) {
+				continue;
+			}
+			CStringW titleW(pName ? pName : L"");
+			if (pName) {
+				::CoTaskMemFree(pName);
+			}
+			wchar_t langBuf[16] = {};
+			if (lcid > 0) {
+				::GetLocaleInfoW(lcid, LOCALE_SISO639LANGNAME2, langBuf, _countof(langBuf));
+			}
+			CStringW lowerT = titleW;
+			lowerT.MakeLower();
+			const bool isForced = (lowerT.Find(L"forced") >= 0);
+			const bool isSdh = (lowerT.Find(L"sdh") >= 0);
+			const bool isComm = (lowerT.Find(L"commentary") >= 0);
+			const bool isDef = ((flags & AMSTREAMSELECTINFO_ENABLED) != 0);
+
+			if (group == 1) {
+				const size_t localIdx = audioRealIdx.size();
+				audioRealIdx.emplace_back(spSS.p, i);
+				if (!firstA) audioArr += ",";
+				firstA = false;
+				CStringA item;
+				item.Format(
+					"{\"index\":%zu,\"language\":\"%s\",\"title\":\"%s\",\"is_default\":%s,\"is_forced\":%s,\"is_sdh\":%s,\"is_commentary\":%s}",
+					localIdx,
+					PeJsonEscape(PeWideToUtf8(CStringW(langBuf))).c_str(),
+					PeJsonEscape(PeWideToUtf8(titleW)).c_str(),
+					isDef ? "true" : "false",
+					isForced ? "true" : "false",
+					isSdh ? "true" : "false",
+					isComm ? "true" : "false");
+				audioArr += item.GetString();
+			} else if (group == 2) {
+				const size_t localIdx = subRealIdx.size();
+				subRealIdx.emplace_back(spSS.p, i);
+				if (!firstS) subArr += ",";
+				firstS = false;
+				CStringA item;
+				item.Format(
+					"{\"index\":%zu,\"language\":\"%s\",\"title\":\"%s\",\"is_default\":%s,\"is_forced\":%s,\"is_sdh\":%s,\"is_commentary\":%s}",
+					localIdx,
+					PeJsonEscape(PeWideToUtf8(CStringW(langBuf))).c_str(),
+					PeJsonEscape(PeWideToUtf8(titleW)).c_str(),
+					isDef ? "true" : "false",
+					isForced ? "true" : "false",
+					isSdh ? "true" : "false",
+					isComm ? "true" : "false");
+				subArr += item.GetString();
+			}
+		}
+	}
+	audioArr += "]";
+	subArr += "]";
+	if (audioRealIdx.size() <= 1 && subRealIdx.size() <= 1) {
+		return;
+	}
+
+	const CStringW ffiPath = GetProgramDir() + L"pe_ffi.dll";
+	HMODULE hPeFfi = ::LoadLibraryExW(ffiPath, nullptr, LOAD_WITH_ALTERED_SEARCH_PATH);
+	if (!hPeFfi) {
+		return;
+	}
+	using PeSelectTracksFn = size_t(__cdecl*)(const char*, char*, size_t);
+	auto fn = reinterpret_cast<PeSelectTracksFn>(::GetProcAddress(hPeFfi, "pe_profiles_select_tracks_json"));
+	if (fn) {
+		std::string req = "{\"audio\":" + audioArr + ",\"subtitles\":" + subArr + "}";
+		std::vector<char> out(2048, '\0');
+		const size_t n = fn(req.c_str(), out.data(), out.size());
+		if (n > 0) {
+			const std::string res(out.data(), (n < out.size()) ? n : (out.size() - 1));
+			auto parseOptIdx = [&](const char* key) -> int {
+				const std::string pat = std::string("\"") + key + "\":";
+				const size_t p = res.find(pat);
+				if (p == std::string::npos) return -1;
+				const size_t v = p + pat.size();
+				if (v >= res.size() || res[v] == 'n') return -1;
+				return atoi(res.c_str() + v);
+			};
+			const int bestA = parseOptIdx("audio_index");
+			const int bestS = parseOptIdx("subtitle_index");
+			if (bestA >= 0 && static_cast<size_t>(bestA) < audioRealIdx.size() && audioRealIdx.size() > 1) {
+				auto& tgt = audioRealIdx[bestA];
+				if (tgt.first) {
+					tgt.first->Enable(static_cast<long>(tgt.second), AMSTREAMSELECTENABLE_ENABLE);
+				}
+			}
+			if (bestS >= 0 && static_cast<size_t>(bestS) < subRealIdx.size() && subRealIdx.size() > 1) {
+				auto& tgt = subRealIdx[bestS];
+				if (tgt.first) {
+					tgt.first->Enable(static_cast<long>(tgt.second), AMSTREAMSELECTENABLE_ENABLE);
+				}
+			}
+		}
+	}
+	::FreeLibrary(hPeFfi);
+}
+
+void CMainFrame::SaveLocalWatchLaterOnClose()
+{
+	if (m_bActiveStreamSession || !m_pMS) {
+		return;
+	}
+	const CStringW curFile = GetCurFileName();
+	if (curFile.IsEmpty() || curFile.Find(L"://") >= 0) {
+		return;
+	}
+	REFERENCE_TIME cur = 0;
+	REFERENCE_TIME dur = 0;
+	if (FAILED(m_pMS->GetCurrentPosition(&cur)) || FAILED(m_pMS->GetDuration(&dur)) || dur <= 0) {
+		return;
+	}
+	const uint64_t posMs = (cur > 0) ? static_cast<uint64_t>(cur / 10000) : 0ULL;
+	const uint64_t durMs = static_cast<uint64_t>(dur / 10000);
+	if (posMs < 2000 || posMs + 3000 >= durMs) {
+		return;
+	}
+
+	const CStringW ffiPath = GetProgramDir() + L"pe_ffi.dll";
+	HMODULE hPeFfi = ::LoadLibraryExW(ffiPath, nullptr, LOAD_WITH_ALTERED_SEARCH_PATH);
+	if (!hPeFfi) {
+		return;
+	}
+	using PeLibLoadFn = void* (__cdecl*)(const char*);
+	using PeLibNewFn = void* (__cdecl*)(void);
+	using PeLibRecWlFn = int32_t(__cdecl*)(void*, const char*, uint64_t, uint64_t, uint64_t, int32_t, int32_t, int32_t, int32_t, int32_t, uint32_t);
+	using PeLibSaveFn = int32_t(__cdecl*)(const void*, const char*);
+	using PeLibFreeFn = void(__cdecl*)(void*);
+
+	auto fnLoad = reinterpret_cast<PeLibLoadFn>(::GetProcAddress(hPeFfi, "pe_library_load_json"));
+	auto fnNew = reinterpret_cast<PeLibNewFn>(::GetProcAddress(hPeFfi, "pe_library_new"));
+	auto fnRec = reinterpret_cast<PeLibRecWlFn>(::GetProcAddress(hPeFfi, "pe_library_record_watch_later"));
+	auto fnSave = reinterpret_cast<PeLibSaveFn>(::GetProcAddress(hPeFfi, "pe_library_save_atomic"));
+	auto fnFree = reinterpret_cast<PeLibFreeFn>(::GetProcAddress(hPeFfi, "pe_library_free"));
+	if (fnLoad && fnNew && fnRec && fnSave && fnFree) {
+		const std::string libPath = PeWideToUtf8(GetProgramDir() + L"pe-library.json");
+		void* lib = fnLoad(libPath.c_str());
+		if (!lib) {
+			lib = fnNew();
+		}
+		if (lib) {
+			const CAppSettings& s = AfxGetAppSettings();
+			const std::string mediaPath = PeWideToUtf8(curFile);
+			const uint64_t nowMs = static_cast<uint64_t>(::GetTickCount64());
+			const uint32_t speedX100 = static_cast<uint32_t>(std::lround(std::clamp(m_dPePitchSpeedRate, 0.25, 4.0) * 100.0));
+			if (fnRec(lib, mediaPath.c_str(), posMs, durMs, nowMs, -1, -1, s.iAudioTimeShift, s.nSubDelayInterval, s.nPeEqPreset, speedX100) != 0) {
+				fnSave(lib, libPath.c_str());
+			}
+			fnFree(lib);
+		}
+	}
+	::FreeLibrary(hPeFfi);
+}
+
+void CMainFrame::RestoreLocalWatchLaterOnLoad(bool showOsd)
+{
+	if (m_bActiveStreamSession) {
+		return;
+	}
+	const CStringW curFile = GetCurFileName();
+	if (curFile.IsEmpty() || curFile.Find(L"://") >= 0) {
+		return;
+	}
+	const CStringW ffiPath = GetProgramDir() + L"pe_ffi.dll";
+	HMODULE hPeFfi = ::LoadLibraryExW(ffiPath, nullptr, LOAD_WITH_ALTERED_SEARCH_PATH);
+	if (!hPeFfi) {
+		return;
+	}
+	using PeLibLoadFn = void* (__cdecl*)(const char*);
+	using PeLibGetWlFn = size_t(__cdecl*)(const void*, const char*, char*, size_t);
+	using PeLibFreeFn = void(__cdecl*)(void*);
+
+	auto fnLoad = reinterpret_cast<PeLibLoadFn>(::GetProcAddress(hPeFfi, "pe_library_load_json"));
+	auto fnGet = reinterpret_cast<PeLibGetWlFn>(::GetProcAddress(hPeFfi, "pe_library_get_watch_later_json"));
+	auto fnFree = reinterpret_cast<PeLibFreeFn>(::GetProcAddress(hPeFfi, "pe_library_free"));
+	if (fnLoad && fnGet && fnFree) {
+		const std::string libPath = PeWideToUtf8(GetProgramDir() + L"pe-library.json");
+		void* lib = fnLoad(libPath.c_str());
+		if (lib) {
+			const std::string mediaPath = PeWideToUtf8(curFile);
+			std::vector<char> out(2048, '\0');
+			const size_t n = fnGet(lib, mediaPath.c_str(), out.data(), out.size());
+			if (n > 0) {
+				const std::string json(out.data(), (n < out.size()) ? n : (out.size() - 1));
+				auto parseI64 = [&](const char* key, LONGLONG defVal) -> LONGLONG {
+					const std::string pat = std::string("\"") + key + "\":";
+					const size_t p = json.find(pat);
+					if (p == std::string::npos) return defVal;
+					return _atoi64(json.c_str() + p + pat.size());
+				};
+				const LONGLONG posMs = parseI64("position_ms", 0);
+				const int eqPreset = static_cast<int>(parseI64("eq_preset", -1));
+				const int speedX100 = static_cast<int>(parseI64("speed_rate_x100", 100));
+				if (posMs > 2000) {
+					SeekTo(posMs * 10000LL);
+				}
+				if (eqPreset >= 0 && eqPreset <= 4) {
+					AfxGetAppSettings().nPeEqPreset = eqPreset;
+				}
+				if (speedX100 >= 25 && speedX100 <= 400 && speedX100 != 100) {
+					SetPePitchLockedSpeed(static_cast<double>(speedX100) / 100.0, false);
+				} else {
+					ApplyPeAudioDspLive();
+				}
+				if (showOsd) {
+					CStringW msg;
+					msg.Format(L"MPC-PE Watch-Later Restored (%lld s, EQ #%d, %.2fx)", posMs / 1000LL, std::max(eqPreset, 0), static_cast<double>(speedX100) / 100.0);
+					m_OSD.DisplayMessage(OSD_TOPLEFT, msg, 3000);
+				}
+			} else if (showOsd) {
+				m_OSD.DisplayMessage(OSD_TOPLEFT, L"MPC-PE Watch-Later: No saved local state for this file", 2500);
+			}
+			fnFree(lib);
+		}
+	}
+	::FreeLibrary(hPeFfi);
+}
+
+void CMainFrame::ApplyPeHdrSubNitCapLive(bool isHdrContent)
+{
+	CAppSettings& s = AfxGetAppSettings();
+	if (!isHdrContent || s.nPeHdrSubNits == 0) {
+		if (m_bPeHdrSubDimmed) {
+			s.subdefstyle.colors[0] = m_crSavedSubPrimary;
+			m_bPeHdrSubDimmed = false;
+			UpdateSubtitle(false, true);
+		}
+		return;
+	}
+	const CStringW ffiPath = GetProgramDir() + L"pe_ffi.dll";
+	HMODULE hPeFfi = ::LoadLibraryExW(ffiPath, nullptr, LOAD_WITH_ALTERED_SEARCH_PATH);
+	if (!hPeFfi) {
+		return;
+	}
+	using PeNitsFn = uint8_t(__cdecl*)(uint32_t);
+	auto fn = reinterpret_cast<PeNitsFn>(::GetProcAddress(hPeFfi, "pe_color_hdr_sub_brightness"));
+	if (fn) {
+		const BYTE lum = fn(static_cast<uint32_t>(std::clamp(s.nPeHdrSubNits, 80, 400)));
+		if (!m_bPeHdrSubDimmed) {
+			m_crSavedSubPrimary = s.subdefstyle.colors[0];
+			m_bPeHdrSubDimmed = true;
+		}
+		s.subdefstyle.colors[0] = RGB(lum, lum, lum);
+		UpdateSubtitle(false, true);
+	}
+	::FreeLibrary(hPeFfi);
+}
+
+void CMainFrame::SetPePitchLockedSpeed(double rate, bool showOsd)
+{
+	m_dPePitchSpeedRate = std::clamp(rate, 0.25, 4.0);
+	if (m_pMS) {
+		m_pMS->SetRate(m_dPePitchSpeedRate);
+	}
+	ApplyPeAudioDspLive();
+	if (showOsd) {
+		CStringW msg;
+		msg.Format(
+			L"MPC-PE Speed: %.2fx (%s)",
+			m_dPePitchSpeedRate,
+			AfxGetAppSettings().bPePitchSpeed ? L"WSOLA Pitch-Locked" : L"Standard");
+		m_OSD.DisplayMessage(OSD_TOPLEFT, msg, 2500);
+	}
+}
+
+namespace {
+	class CPeAudioDeviceNotifier final : public IMMNotificationClient {
+		std::atomic<ULONG> m_ref{ 1 };
+		HWND m_hWnd = nullptr;
+	public:
+		explicit CPeAudioDeviceNotifier(HWND hWnd) : m_hWnd(hWnd) {}
+		ULONG STDMETHODCALLTYPE AddRef() override { return ++m_ref; }
+		ULONG STDMETHODCALLTYPE Release() override {
+			const ULONG r = --m_ref;
+			if (r == 0) {
+				delete this;
+			}
+			return r;
+		}
+		HRESULT STDMETHODCALLTYPE QueryInterface(REFIID riid, void** ppv) override {
+			if (!ppv) return E_POINTER;
+			if (riid == __uuidof(IUnknown) || riid == __uuidof(IMMNotificationClient)) {
+				*ppv = static_cast<IMMNotificationClient*>(this);
+				AddRef();
+				return S_OK;
+			}
+			*ppv = nullptr;
+			return E_NOINTERFACE;
+		}
+		HRESULT STDMETHODCALLTYPE OnDeviceStateChanged(LPCWSTR, DWORD) override { return S_OK; }
+		HRESULT STDMETHODCALLTYPE OnDeviceAdded(LPCWSTR) override { return S_OK; }
+		HRESULT STDMETHODCALLTYPE OnDeviceRemoved(LPCWSTR) override { return S_OK; }
+		HRESULT STDMETHODCALLTYPE OnPropertyValueChanged(LPCWSTR, const PROPERTYKEY) override { return S_OK; }
+		HRESULT STDMETHODCALLTYPE OnDefaultDeviceChanged(EDataFlow flow, ERole role, LPCWSTR) override {
+			if (flow == eRender && role == eConsole && ::IsWindow(m_hWnd)) {
+				::PostMessageW(m_hWnd, CMainFrame::WM_PE_AUDIO_DEVICE_CHANGED, 0, 0);
+			}
+			return S_OK;
+		}
+	};
+
+	struct PeAudioWatcherHolder {
+		CComPtr<IMMDeviceEnumerator> pEnum;
+		CPeAudioDeviceNotifier* pClient = nullptr;
+	};
+}
+
+void CMainFrame::StartPeAudioDeviceWatcher()
+{
+	if (m_pPeAudioDeviceNotifier) {
+		return;
+	}
+	auto* holder = new PeAudioWatcherHolder();
+	if (SUCCEEDED(::CoCreateInstance(__uuidof(MMDeviceEnumerator), nullptr, CLSCTX_ALL, __uuidof(IMMDeviceEnumerator), reinterpret_cast<void**>(&holder->pEnum))) && holder->pEnum) {
+		holder->pClient = new CPeAudioDeviceNotifier(GetSafeHwnd());
+		if (SUCCEEDED(holder->pEnum->RegisterEndpointNotificationCallback(holder->pClient))) {
+			m_pPeAudioDeviceNotifier = holder;
+			return;
+		}
+		holder->pClient->Release();
+	}
+	delete holder;
+}
+
+void CMainFrame::StopPeAudioDeviceWatcher()
+{
+	auto* holder = static_cast<PeAudioWatcherHolder*>(m_pPeAudioDeviceNotifier);
+	m_pPeAudioDeviceNotifier = nullptr;
+	if (holder) {
+		if (holder->pEnum && holder->pClient) {
+			holder->pEnum->UnregisterEndpointNotificationCallback(holder->pClient);
+		}
+		if (holder->pClient) {
+			holder->pClient->Release();
+		}
+		delete holder;
+	}
+}
+
+LRESULT CMainFrame::OnPeAudioDeviceChanged(WPARAM, LPARAM)
+{
+	if (m_eMediaLoadState == MLS_LOADED) {
+		m_OSD.DisplayMessage(OSD_TOPLEFT, L"MPC-PE Audio Output Switched (Hot-Switch Ready)", 2500);
+		ApplyPeAudioDspLive();
+	}
+	return 0;
+}
+
 void CMainFrame::ShowPeStatsOverlay()
 {
+	m_nPeStatsPage = (m_nPeStatsPage + 1) % 4;
+	if (m_nPeStatsPage == 0) {
+		m_OSD.ClearMessage();
+		return;
+	}
+
 	const CStringW ffiPath = GetProgramDir() + L"pe_ffi.dll";
 	HMODULE hPeFfi = ::LoadLibraryExW(ffiPath, nullptr, LOAD_WITH_ALTERED_SEARCH_PATH);
 	if (!hPeFfi) {
@@ -22683,9 +23517,9 @@ void CMainFrame::ShowPeStatsOverlay()
 		return;
 	}
 
-	using PeFormatStatsFn = size_t(__cdecl*)(const char*, char*, size_t);
-	auto fn = reinterpret_cast<PeFormatStatsFn>(::GetProcAddress(hPeFfi, "pe_palette_format_stats_json"));
-	if (!fn) {
+	using PeFormatStatsPageFn = size_t(__cdecl*)(uint32_t, const char*, char*, size_t);
+	auto fnPage = reinterpret_cast<PeFormatStatsPageFn>(::GetProcAddress(hPeFfi, "pe_palette_format_stats_page_json"));
+	if (!fnPage) {
 		::FreeLibrary(hPeFfi);
 		return;
 	}
@@ -22767,11 +23601,68 @@ void CMainFrame::ShowPeStatsOverlay()
 		avgMbps = (static_cast<double>(m_activeStreamMeta.contentLength) * 8.0) / (m_activeStreamMeta.durationSeconds * 1000000.0);
 	}
 
+	DEVMODEW dm = {};
+	dm.dmSize = sizeof(dm);
+	double displayHz = 60.0;
+	if (::EnumDisplaySettingsW(nullptr, ENUM_CURRENT_SETTINGS, &dm) && dm.dmDisplayFrequency >= 20) {
+		displayHz = static_cast<double>(dm.dmDisplayFrequency);
+	}
+	const CStringA capsJson = ProbeLocalGpuCapsJson();
+	std::string decBackend = "MPCVideoDec (Auto)";
+	std::string decReason;
+	using PeSelDecFn = size_t(__cdecl*)(const char*, const char*, char*, size_t);
+	auto fnDec = reinterpret_cast<PeSelDecFn>(::GetProcAddress(hPeFfi, "pe_codec_select_decoder_json"));
+	if (fnDec) {
+		CStringW vcLow = vCodecW;
+		vcLow.MakeLower();
+		const char* codecTok = "hevc";
+		if (vcLow.Find(L"av1") >= 0) codecTok = "av1";
+		else if (vcLow.Find(L"264") >= 0 || vcLow.Find(L"avc") >= 0) codecTok = "h264";
+		else if (vcLow.Find(L"vp9") >= 0) codecTok = "vp9";
+		else if (vcLow.Find(L"vvc") >= 0 || vcLow.Find(L"266") >= 0) codecTok = "vvc";
+		const int bitDepth = (strcmp(hdrKind, "sdr") == 0) ? 8 : 10;
+		CStringA profJson;
+		profJson.Format("{\"codec\":\"%s\",\"bit_depth\":%d,\"chroma\":\"yuv420\",\"width\":%u,\"height\":%u,\"interlaced\":false}", codecTok, bitDepth, w > 0 ? w : 1920u, h > 0 ? h : 1080u);
+		std::vector<char> dOut(2048, '\0');
+		const size_t dn = fnDec(profJson.GetString(), capsJson.GetString(), dOut.data(), dOut.size());
+		if (dn > 0) {
+			const std::string dJson(dOut.data(), (dn < dOut.size()) ? dn : (dOut.size() - 1));
+			PeExtractJsonStr(dJson, "backend", decBackend);
+			PeExtractJsonStr(dJson, "reason", decReason);
+		}
+	}
+
+	const char* rendererLabel = (s.m_VRSettings.iVideoRenderer == VIDRNDT_MPCVR) ? "MPC Video Renderer (D3D11)" : "Enhanced Video Renderer";
+	std::string colorPath = (strcmp(hdrKind, "sdr") == 0) ? "BT.709 SDR Direct" : "HDR10 / Tone-Mapped";
+	std::string dvNote;
+	using PeColorFn = size_t(__cdecl*)(const char*, char*, size_t);
+	auto fnCol = reinterpret_cast<PeColorFn>(::GetProcAddress(hPeFfi, "pe_color_inspect_pipeline_json"));
+	if (fnCol) {
+		const char* hdrEnum = "sdr";
+		if (strcmp(hdrKind, "dv") == 0) hdrEnum = "dolby_vision";
+		else if (strcmp(hdrKind, "hdr10+") == 0) hdrEnum = "hdr10_plus";
+		else if (strcmp(hdrKind, "hdr10") == 0) hdrEnum = "hdr10";
+		else if (strcmp(hdrKind, "hlg") == 0) hdrEnum = "hlg";
+		const char* renEnum = (s.m_VRSettings.iVideoRenderer == VIDRNDT_MPCVR) ? "mpc_video_renderer" : "evr_custom_presenter";
+		CStringA cIn;
+		cIn.Format("{\"hdr_kind\":\"%s\",\"dv_profile\":\"%s\",\"renderer\":\"%s\",\"os_hdr_display_active\":true}", hdrEnum, (strcmp(hdrKind, "dv") == 0) ? "profile81" : "none", renEnum);
+		std::vector<char> cOut(2048, '\0');
+		const size_t cn = fnCol(cIn.GetString(), cOut.data(), cOut.size());
+		if (cn > 0) {
+			const std::string cJson(cOut.data(), (cn < cOut.size()) ? cn : (cOut.size() - 1));
+			PeExtractJsonStr(cJson, "actual_output_path", colorPath);
+			PeExtractJsonStr(cJson, "honest_dv_note", dvNote);
+		}
+	}
+
 	CStringA jsonA;
 	jsonA.Format(
 		"{\"title\":\"%s\",\"container\":\"%s\",\"video_codec\":\"%s\",\"width\":%u,\"height\":%u,"
 		"\"fps\":%.2f,\"dropped_frames\":%llu,\"hdr_kind\":\"%s\",\"audio_codec\":\"%s\",\"audio_channels\":%u,"
-		"\"bitrate_mbps\":%.2f,\"dl_mbps\":%.2f,\"ping_ms\":%llu,\"ahead_mb\":%.2f,\"buf_mb\":%.2f,\"theme_name\":\"%s\"}",
+		"\"bitrate_mbps\":%.2f,\"dl_mbps\":%.2f,\"ping_ms\":%llu,\"ahead_mb\":%.2f,\"buf_mb\":%.2f,\"theme_name\":\"%s\","
+		"\"decoder_backend\":\"%s\",\"decoder_reason\":\"%s\",\"renderer_name\":\"%s\","
+		"\"color_output_path\":\"%s\",\"dv_note\":\"%s\",\"display_hz\":%.2f,"
+		"\"subtitle_nits_cap\":%d,\"pitch_speed_rate\":%.2f}",
 		PeJsonEscape(PeWideToUtf8(titleW)).c_str(),
 		PeJsonEscape(PeWideToUtf8(containerW)).c_str(),
 		PeJsonEscape(PeWideToUtf8(vCodecW)).c_str(),
@@ -22787,10 +23678,18 @@ void CMainFrame::ShowPeStatsOverlay()
 		liveMetrics.pingMs,
 		aheadMb,
 		bufMb,
-		themeName);
+		themeName,
+		PeJsonEscape(decBackend).c_str(),
+		PeJsonEscape(decReason).c_str(),
+		rendererLabel,
+		PeJsonEscape(colorPath).c_str(),
+		PeJsonEscape(dvNote).c_str(),
+		displayHz,
+		s.nPeHdrSubNits,
+		m_dPePitchSpeedRate);
 
 	std::vector<char> out(4096, '\0');
-	const size_t written = fn(jsonA.GetString(), out.data(), out.size());
+	const size_t written = fnPage(m_nPeStatsPage, jsonA.GetString(), out.data(), out.size());
 	::FreeLibrary(hPeFfi);
 	if (written > 0) {
 		const size_t bounded = (written < out.size()) ? written : (out.size() - 1);
@@ -22900,6 +23799,34 @@ void CMainFrame::ExecutePePaletteAction(const CStringW& actionId)
 		if (!s.bPeIpcEnabled) {
 			m_OSD.DisplayMessage(OSD_TOPLEFT, L"MPC-PE Loopback JSON-RPC: Stopped", 2500);
 		}
+		return;
+	}
+	if (actionId == L"audio.pitch_speed_100") { SetPePitchLockedSpeed(1.00, true); return; }
+	if (actionId == L"audio.pitch_speed_125") { SetPePitchLockedSpeed(1.25, true); return; }
+	if (actionId == L"audio.pitch_speed_150") { SetPePitchLockedSpeed(1.50, true); return; }
+	if (actionId == L"audio.pitch_speed_200") { SetPePitchLockedSpeed(2.00, true); return; }
+	if (actionId == L"sub.hdr_nits_200") {
+		CAppSettings& s = AfxGetAppSettings();
+		s.nPeHdrSubNits = 200;
+		s.SaveSettings();
+		ApplyPeHdrSubNitCapLive(true);
+		m_OSD.DisplayMessage(OSD_TOPLEFT, L"MPC-PE HDR Subtitle Cap: 200 nits", 2500);
+		return;
+	}
+	if (actionId == L"sub.hdr_nits_off") {
+		CAppSettings& s = AfxGetAppSettings();
+		s.nPeHdrSubNits = 0;
+		s.SaveSettings();
+		ApplyPeHdrSubNitCapLive(false);
+		m_OSD.DisplayMessage(OSD_TOPLEFT, L"MPC-PE HDR Subtitle Cap: Off", 2500);
+		return;
+	}
+	if (actionId == L"view.gpu_probe") {
+		ShowPeGpuCapabilityReport();
+		return;
+	}
+	if (actionId == L"library.restore_watch_later") {
+		RestoreLocalWatchLaterOnLoad(true);
 		return;
 	}
 

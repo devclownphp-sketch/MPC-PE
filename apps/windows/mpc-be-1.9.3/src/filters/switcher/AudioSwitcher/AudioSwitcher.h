@@ -82,7 +82,13 @@ class __declspec(uuid("18C16B08-6497-420e-AD14-22D21C2CEAB7"))
 	int m_nPeEqPreset = 0;
 	bool m_bPeNightMode = false;
 	bool m_bPeLoudness = false;
+	double m_dPePitchSpeedRate = 1.0;
+	bool m_bPePreservePitch = true;
+	float m_fPeReplayGain = 1.0f;
+	double m_dPeClockSyncRatio = 1.0;
 	bool m_bPeFfiAttempted = false;
+
+	bool IsPeDspActive() const;
 
 	void ReleasePeAudioDsp();
 	void EnsurePeAudioDsp(unsigned sampleRate, unsigned channels);
@@ -115,6 +121,7 @@ public:
 	STDMETHODIMP_(int) GetAudioFilterState() override;
 	STDMETHODIMP SetAudioFiltersNotForStereo(bool bDisableForStereo) override;
 	STDMETHODIMP SetPeAudioDsp(int iEqPreset, bool bNightMode, bool bLoudnessNorm) override;
+	STDMETHODIMP SetPeAudioDspEx(double dPitchSpeedRate, bool bPreservePitch, float fReplayGainLinear, double dClockSyncRatio) override;
 
 	// IAMStreamSelect
 	STDMETHODIMP Enable(long lIndex, DWORD dwFlags) override;

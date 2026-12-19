@@ -8,7 +8,9 @@ class CPPageMpcPe : public CPPageBase
 
 private:
 	CComboBox m_themeCombo;
+	CComboBox m_hudPosCombo;
 	CComboBox m_eqCombo;
+	CComboBox m_hdrNitsCombo;
 	BOOL m_bHudShow = TRUE;
 	BOOL m_bHudDl = TRUE;
 	BOOL m_bHudFwd = TRUE;
@@ -21,6 +23,9 @@ private:
 	BOOL m_bAutoSkip = FALSE;
 	BOOL m_bNightMode = FALSE;
 	BOOL m_bLoudness = FALSE;
+	BOOL m_bPitchSpeed = TRUE;
+	BOOL m_bWatchLater = TRUE;
+	BOOL m_bTrackRules = TRUE;
 	BOOL m_bIpcEnabled = FALSE;
 
 public:

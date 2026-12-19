@@ -326,6 +326,13 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "9f7c3e4beb33f85d45ae3e3a1792185706c8e16d043238c593331cc7cd313b50"
 
 [[package]]
+name = "pe-archive"
+version = "0.1.0"
+dependencies = [
+ "serde",
+]
+
+[[package]]
 name = "pe-audiotools"
 version = "0.1.0"
 
@@ -343,6 +350,23 @@ version = "0.1.0"
 dependencies = [
  "pe-types",
  "serde",
+]
+
+[[package]]
+name = "pe-codec-probe"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "pe-color"
+version = "0.1.0"
+dependencies = [
+ "pe-types",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
@@ -377,19 +401,24 @@ dependencies = [
 name = "pe-ffi"
 version = "0.1.0"
 dependencies = [
+ "pe-archive",
  "pe-audiotools",
  "pe-chapters",
  "pe-clipper",
+ "pe-codec-probe",
+ "pe-color",
  "pe-demux-avi",
  "pe-demux-mkv",
  "pe-demux-mp4",
  "pe-demux-mpeg",
  "pe-ipc",
  "pe-library",
+ "pe-network",
  "pe-palette",
  "pe-playlist",
  "pe-profiles",
  "pe-search",
+ "pe-shm-bridge",
  "pe-subtitles",
  "pe-types",
  "serde",
@@ -489,6 +518,21 @@ version = "0.1.0"
 dependencies = [
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "pe-shm-bridge"
+version = "0.1.0"
+dependencies = [
+ "serde",
+]
+
+[[package]]
+name = "pe-shm-win"
+version = "0.1.0"
+dependencies = [
+ "pe-shm-bridge",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -687,10 +731,13 @@ dependencies = [
  "http-body-util",
  "hyper",
  "hyper-util",
+ "pe-archive",
  "pe-hls",
  "pe-ipc",
  "pe-network",
  "pe-settings",
+ "pe-shm-bridge",
+ "pe-shm-win",
  "pe-types",
  "ring",
  "rustls",

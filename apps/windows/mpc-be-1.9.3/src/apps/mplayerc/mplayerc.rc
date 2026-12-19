@@ -1134,30 +1134,39 @@ IDD_PPAGEMPCPE DIALOGEX 0, 0, 296, 264
 STYLE DS_SETFONT | WS_CHILD
 FONT 8, "MS Shell Dlg", 400, 0, 0x1
 BEGIN
-    GROUPBOX        "Appearance && Theme (Zero Layout Change)",IDC_STATIC,5,4,286,34
-    LTEXT           "Theme Preset:",IDC_STATIC,12,18,56,9
-    COMBOBOX        IDC_PE_PAGE_THEME_COMBO,72,16,210,80,CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
-    GROUPBOX        "Stream HUD Telemetry && Seek Coalescing",IDC_STATIC,5,42,286,62
-    CONTROL         "Show top-right HUD telemetry bar",IDC_PE_PAGE_HUD_SHOW,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,12,54,132,10
-    CONTROL         "Download speed (DL)",IDC_PE_PAGE_HUD_DL,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,152,54,130,10
-    CONTROL         "Forward RAM buffer (Fwd)",IDC_PE_PAGE_HUD_FWD,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,12,66,132,10
-    CONTROL         "Ping latency (ms)",IDC_PE_PAGE_HUD_PING,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,152,66,130,10
-    CONTROL         "Upload speed (UL)",IDC_PE_PAGE_HUD_UL,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,12,78,132,10
-    CONTROL         "Total RAM buffer (Buf)",IDC_PE_PAGE_HUD_BUF,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,152,78,130,10
-    LTEXT           "Arrow-burst seek delay (ms, 0-500):",IDC_STATIC,12,91,126,9
-    EDITTEXT        IDC_PE_PAGE_SEEK_DELAY_EDIT,140,89,40,12,ES_RIGHT | ES_AUTOHSCROLL | ES_NUMBER
-    GROUPBOX        "Rust Audio DSP (Live 10-Band EQ, Night Mode && EBU R128)",IDC_STATIC,5,108,286,48
-    LTEXT           "10-Band EQ Preset:",IDC_STATIC,12,121,68,9
-    COMBOBOX        IDC_PE_PAGE_EQ_COMBO,84,119,198,90,CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
-    CONTROL         "Night-Mode dialogue compressor (DRC)",IDC_PE_PAGE_NIGHTMODE_CHK,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,12,137,138,10
-    CONTROL         "EBU R128 loudness normalizer",IDC_PE_PAGE_LOUDNESS_CHK,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,154,137,128,10
-    GROUPBOX        "Smart Automation, Streaming && Local API",IDC_STATIC,5,160,286,62
-    CONTROL         "Enable bundled yt-dlp resolver (YouTube, Twitch, HLS/DASH)",IDC_PE_PAGE_YTDLP_CHK,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,12,172,270,10
-    CONTROL         "Smart Auto-Profiles (auto-apply HDR / Anime / Cinema presets on load)",IDC_PE_PAGE_AUTOPROFILES_CHK,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,12,184,270,10
-    CONTROL         "Auto-skip Intro / Opening / Recap / Ending chapters (MKV/MP4)",IDC_PE_PAGE_AUTOSKIP_CHK,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,12,196,270,10
-    CONTROL         "Enable authenticated loopback JSON-RPC API (127.0.0.1 only)",IDC_PE_PAGE_IPC_CHK,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,12,208,270,10
-    PUSHBUTTON      "Open Media && Stream (Ctrl+O)...",IDC_PE_PAGE_OPEN_STREAM_BTN,5,228,140,15
-    PUSHBUTTON      "Check Signed Updates...",IDC_PE_PAGE_CHECK_UPD_BTN,151,228,140,15
+    GROUPBOX        "Appearance && Theme (Zero Layout Change)",IDC_STATIC,5,3,286,30
+    LTEXT           "Theme Preset:",IDC_STATIC,12,16,54,9
+    COMBOBOX        IDC_PE_PAGE_THEME_COMBO,70,14,212,80,CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
+    GROUPBOX        "Stream Telemetry && Seek Coalescing",IDC_STATIC,5,36,286,66
+    CONTROL         "Show stream telemetry",IDC_PE_PAGE_HUD_SHOW,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,12,48,96,10
+    LTEXT           "Position:",IDC_STATIC,114,49,32,9
+    COMBOBOX        IDC_PE_PAGE_HUD_POS_COMBO,148,47,134,60,CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
+    CONTROL         "Download speed (DL)",IDC_PE_PAGE_HUD_DL,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,12,62,130,10
+    CONTROL         "Forward RAM buffer (Fwd)",IDC_PE_PAGE_HUD_FWD,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,152,62,130,10
+    CONTROL         "Ping latency (ms)",IDC_PE_PAGE_HUD_PING,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,12,74,130,10
+    CONTROL         "Upload (UL) && Total Buf",IDC_PE_PAGE_HUD_UL,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,152,74,90,10
+    CONTROL         "Buf",IDC_PE_PAGE_HUD_BUF,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,248,74,34,10
+    LTEXT           "Arrow-burst seek delay (ms, 0-500):",IDC_STATIC,12,88,126,9
+    EDITTEXT        IDC_PE_PAGE_SEEK_DELAY_EDIT,140,86,42,12,ES_RIGHT | ES_AUTOHSCROLL | ES_NUMBER
+    GROUPBOX        "Rust Audio DSP && HDR Subtitle Protection",IDC_STATIC,5,105,286,62
+    LTEXT           "10-Band EQ:",IDC_STATIC,12,118,46,9
+    COMBOBOX        IDC_PE_PAGE_EQ_COMBO,60,116,90,90,CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
+    LTEXT           "HDR Sub Cap:",IDC_STATIC,156,118,48,9
+    COMBOBOX        IDC_PE_PAGE_HDR_NITS_COMBO,206,116,76,90,CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
+    CONTROL         "Night-Mode DRC",IDC_PE_PAGE_NIGHTMODE_CHK,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,12,134,82,10
+    CONTROL         "EBU R128 Loudness",IDC_PE_PAGE_LOUDNESS_CHK,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,100,134,88,10
+    CONTROL         "Pitch-Locked Speed",IDC_PE_PAGE_PITCH_CHK,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,194,134,88,10
+    LTEXT           "Includes automatic ReplayGain, audio device hot-switch, and display-sync ratio.",IDC_STATIC,12,150,270,10
+    GROUPBOX        "Smart Automation, Protocols && Local API",IDC_STATIC,5,170,286,68
+    CONTROL         "Bundled yt-dlp resolver (YT/Twitch/HLS)",IDC_PE_PAGE_YTDLP_CHK,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,12,183,136,10
+    CONTROL         "Smart Auto-Profiles (HDR/Anime/4K)",IDC_PE_PAGE_AUTOPROFILES_CHK,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,152,183,132,10
+    CONTROL         "Auto-Skip Intro / Recap / Ending",IDC_PE_PAGE_AUTOSKIP_CHK,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,12,197,136,10
+    CONTROL         "Smart Track Rules (alang/slang)",IDC_PE_PAGE_TRACKRULES_CHK,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,152,197,132,10
+    CONTROL         "Local Watch-Later Resume (no URLs)",IDC_PE_PAGE_WATCHLATER_CHK,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,12,211,136,10
+    CONTROL         "Loopback JSON-RPC API (127.0.0.1)",IDC_PE_PAGE_IPC_CHK,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,152,211,132,10
+    LTEXT           "Zero-socket SHM streaming, SMB/RTSP/SRT/FTP, and .zip/.rar/.iso slices active.",IDC_STATIC,12,224,270,10
+    PUSHBUTTON      "Open Media && Stream (Ctrl+O)...",IDC_PE_PAGE_OPEN_STREAM_BTN,5,243,140,16
+    PUSHBUTTON      "Check Signed Updates...",IDC_PE_PAGE_CHECK_UPD_BTN,151,243,140,16
 END
 
 IDD_TUNER_SCAN DIALOGEX 0, 0, 407, 246
@@ -1384,7 +1393,7 @@ END
 
 IDD_STREAM_DLG DIALOGEX 0, 0, 390, 290
 STYLE DS_SETFONT | DS_MODALFRAME | WS_POPUP | WS_CAPTION | WS_SYSMENU | WS_THICKFRAME
-CAPTION "MPC-PE 1.9.3.2.4 (Pink Edition) by @code_ec - Open Media & Stream"
+CAPTION "MPC-PE 1.9.3.1.2 (Pink Edition) by @code_ec - Open Media & Stream"
 FONT 8, "MS Shell Dlg", 400, 0, 0x1
 BEGIN
     ICON            IDR_MAINFRAME,IDC_MAINFRAME_ICON,8,8,21,20
@@ -1440,7 +1449,7 @@ BEGIN
     LTEXT           "Extra header (Cookie / custom):",IDC_STREAM_HEADERS_LABEL,16,122,140,10
     EDITTEXT        IDC_STREAM_HEADERS_EDIT,16,133,358,14,ES_AUTOHSCROLL | ES_PASSWORD
     LTEXT           "Held in session memory only. Never saved to disk; stripped on cross-origin redirects.",IDC_STREAM_ADV_NOTE,16,222,358,18
-    CONTROL         "Show telemetry bar in top-right corner",IDC_STREAM_HUD_SHOW,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,16,89,350,10
+    CONTROL         "Show live stream telemetry",IDC_STREAM_HUD_SHOW,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,16,89,350,10
     CONTROL         "Download speed (DL Mbps && MB/s)",IDC_STREAM_HUD_DL,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,16,102,170,10
     CONTROL         "Pre-buffer ahead (Fwd MB && time)",IDC_STREAM_HUD_FWD,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,196,102,170,10
     CONTROL         "Ping latency (ms)",IDC_STREAM_HUD_PING,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,16,115,170,10
@@ -1448,23 +1457,25 @@ BEGIN
     CONTROL         "Buffer RAM total (Buf MB)",IDC_STREAM_HUD_BUF,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,16,128,170,10
     PUSHBUTTON      "Select All",IDC_STREAM_HUD_ALL,16,141,62,13
     PUSHBUTTON      "Hide All",IDC_STREAM_HUD_HIDE,82,141,62,13
+    LTEXT           "Position:",IDC_STREAM_HUD_POS_LABEL,152,143,32,10
+    COMBOBOX        IDC_STREAM_HUD_POS_COMBO,186,141,188,60,CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
     LTEXT           "Seek Distances (synced with Options [O] -> Misc / Playback):",IDC_STREAM_SEEK_HDR,16,161,358,10
     LTEXT           "Small: 1s | Medium: 5s | Large: 20s | Fast seek: ON",IDC_STREAM_SEEK_SMALL_LBL,16,174,258,12
     PUSHBUTTON      "Edit in Options (O)...",IDC_STREAM_SEEK_OPEN_OPTS_BTN,278,171,96,14
     LTEXT           "Repeat delay (ms):",IDC_STREAM_SEEK_COALESCE_LBL,16,192,66,10
     EDITTEXT        IDC_STREAM_SEEK_COALESCE_EDIT,84,190,38,12,ES_AUTOHSCROLL | ES_NUMBER
-    PUSHBUTTON      "Apply Delay",IDC_STREAM_SEEK_APPLY_BTN,130,189,64,14
     LTEXT           "Theme:",IDC_STREAM_THEME_LABEL,16,209,28,10
-    COMBOBOX        IDC_STREAM_THEME_COMBO,48,207,146,60,CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
-    LTEXT           "Jump sizes && keyframe seek share a single copy in Options (O) and stay live-synced.",IDC_STREAM_HUD_NOTE,16,225,358,18
+    COMBOBOX        IDC_STREAM_THEME_COMBO,48,207,188,60,CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
+    LTEXT           "Changes take effect only after you click Apply. Click Close to close without applying.",IDC_STREAM_HUD_NOTE,16,225,358,18
     LTEXT           "Ping: -- | DL: 0.0 Mbps",IDC_STREAM_LIVE_RX,8,257,184,10
     LTEXT           "UL: 0.0 KB/s | Buf: 0.0 MB",IDC_STREAM_LIVE_TX,196,257,186,10
-    PUSHBUTTON      "Stop Stream",IDC_STREAM_STOP_BTN,8,269,54,14,WS_DISABLED
-    PUSHBUTTON      "Browse...",IDC_STREAM_OPEN_FILE_BTN,66,269,48,14
-    PUSHBUTTON      "Options (O)",IDC_STREAM_BOTTOM_OPTS_BTN,118,269,54,14
-    PUSHBUTTON      "Updates",IDC_STREAM_CHECK_UPDATE_BTN,176,269,44,14
-    DEFPUSHBUTTON   "Play",IDOK,276,269,50,14,WS_DISABLED
-    PUSHBUTTON      "Cancel",IDCANCEL,332,269,50,14
+    PUSHBUTTON      "Stop Stream",IDC_STREAM_STOP_BTN,8,269,50,14,WS_DISABLED
+    PUSHBUTTON      "Browse...",IDC_STREAM_OPEN_FILE_BTN,62,269,44,14
+    PUSHBUTTON      "Options (O)",IDC_STREAM_BOTTOM_OPTS_BTN,110,269,48,14
+    PUSHBUTTON      "Updates",IDC_STREAM_CHECK_UPDATE_BTN,162,269,40,14
+    DEFPUSHBUTTON   "Play",IDOK,232,269,46,14,WS_DISABLED
+    PUSHBUTTON      "Apply",IDC_STREAM_APPLY_BTN,282,269,46,14,WS_DISABLED
+    PUSHBUTTON      "Close",IDCANCEL,332,269,50,14
 END
 
 

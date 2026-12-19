@@ -48,7 +48,8 @@ class CAsyncFileReader : public CUnknown, public CMultiFiles, public IAsyncReade
 public:
 	enum SourceType {
 		LOCAL,
-		HTTP
+		HTTP,
+		SHM
 	};
 
 protected:
@@ -63,6 +64,19 @@ protected:
 	LONGLONG m_pos = 0;
 	CString m_url;
 
+	CCritSec m_csShm;
+	HANDLE m_hShmMap = nullptr;
+	HANDLE m_hShmReqEvent = nullptr;
+	HANDLE m_hShmAckEvent = nullptr;
+	HANDLE m_hShmMutex = nullptr;
+	BYTE* m_pShmView = nullptr;
+	DWORD m_dwShmSlabCap = 0;
+	DWORD m_dwShmNextSeq = 0;
+
+	BOOL TryOpenShmFromLoopbackUrl(LPCWSTR lpszFileName);
+	void CloseShm();
+	HRESULT ShmSyncRead(LONGLONG llPosition, LONG lLength, BYTE* pBuffer);
+
 	virtual BOOL Open(LPCWSTR lpszFileName) final;
 	virtual ULONGLONG GetLength() final;
 
@@ -70,6 +84,7 @@ public:
 
 	CAsyncFileReader(CString fn, HRESULT& hr, BOOL bSupportURL);
 	CAsyncFileReader(CHdmvClipInfo::CPlaylist& Items, HRESULT& hr);
+	virtual ~CAsyncFileReader();
 
 	DECLARE_IUNKNOWN;
 	STDMETHODIMP NonDelegatingQueryInterface(REFIID riid, void** ppv);

@@ -237,6 +237,62 @@ pub fn default_palette_actions() -> Vec<PaletteAction> {
             "ipc rpc json api loopback stream deck automation remote",
         ),
         PaletteAction::new(
+            "audio.pitch_speed_100",
+            "Audio",
+            "Pitch-Locked Speed: 1.00x (Normal)",
+            "",
+            "speed rate pitch wsola scaletempo normal reset",
+        ),
+        PaletteAction::new(
+            "audio.pitch_speed_125",
+            "Audio",
+            "Pitch-Locked Speed: 1.25x",
+            "",
+            "speed rate pitch wsola scaletempo fast lecture",
+        ),
+        PaletteAction::new(
+            "audio.pitch_speed_150",
+            "Audio",
+            "Pitch-Locked Speed: 1.50x",
+            "",
+            "speed rate pitch wsola scaletempo fast lecture",
+        ),
+        PaletteAction::new(
+            "audio.pitch_speed_200",
+            "Audio",
+            "Pitch-Locked Speed: 2.00x",
+            "",
+            "speed rate pitch wsola scaletempo fast double",
+        ),
+        PaletteAction::new(
+            "sub.hdr_nits_200",
+            "Subtitles",
+            "HDR Subtitle Brightness Cap: 200 nits",
+            "",
+            "hdr subtitle brightness nits dim cap white glare",
+        ),
+        PaletteAction::new(
+            "sub.hdr_nits_off",
+            "Subtitles",
+            "HDR Subtitle Brightness Cap: Off (Full White)",
+            "",
+            "hdr subtitle brightness nits full off reset",
+        ),
+        PaletteAction::new(
+            "view.gpu_probe",
+            "View",
+            "Show GPU Hardware Decoder Capability Report",
+            "",
+            "gpu dxva d3d11 nvdec vcn qsv codec probe hevc av1",
+        ),
+        PaletteAction::new(
+            "library.restore_watch_later",
+            "Library",
+            "Restore Saved Watch-Later State",
+            "",
+            "watch later resume tracks delay eq local file",
+        ),
+        PaletteAction::new(
             "library.bookmark_scene",
             "Library",
             "Bookmark Scene",
@@ -445,6 +501,14 @@ pub struct LiveStatsSnapshot {
     pub ahead_mb: f64,
     pub buf_mb: f64,
     pub theme_name: String,
+    pub decoder_backend: String,
+    pub decoder_reason: String,
+    pub renderer_name: String,
+    pub color_output_path: String,
+    pub dv_note: String,
+    pub display_hz: f64,
+    pub subtitle_nits_cap: u32,
+    pub pitch_speed_rate: f64,
 }
 
 impl Default for LiveStatsSnapshot {
@@ -466,6 +530,14 @@ impl Default for LiveStatsSnapshot {
             ahead_mb: 0.0,
             buf_mb: 0.0,
             theme_name: String::new(),
+            decoder_backend: String::new(),
+            decoder_reason: String::new(),
+            renderer_name: String::new(),
+            color_output_path: String::new(),
+            dv_note: String::new(),
+            display_hz: 0.0,
+            subtitle_nits_cap: 0,
+            pitch_speed_rate: 1.0,
         }
     }
 }
@@ -519,28 +591,83 @@ fn format_audio_channels(channels: u16) -> String {
 }
 
 pub fn format_stats_overlay(stats: &LiveStatsSnapshot) -> String {
+    format_stats_overlay_page(1, stats)
+}
+
+pub fn format_stats_overlay_page(page: u32, stats: &LiveStatsSnapshot) -> String {
     let title = sanitize_overlay_text(&stats.title);
     let container = sanitize_overlay_text(&stats.container);
     let video_codec = sanitize_overlay_text(&stats.video_codec);
     let audio_codec = sanitize_overlay_text(&stats.audio_codec);
     let theme_name = sanitize_overlay_text(&stats.theme_name);
+    let decoder_backend = sanitize_overlay_text(&stats.decoder_backend);
+    let decoder_reason = sanitize_overlay_text(&stats.decoder_reason);
+    let renderer_name = sanitize_overlay_text(&stats.renderer_name);
+    let color_path = sanitize_overlay_text(&stats.color_output_path);
+    let dv_note = sanitize_overlay_text(&stats.dv_note);
     let channels = format_audio_channels(stats.audio_channels);
     let hdr = format_hdr_kind(stats.hdr_kind);
     let fps = safe_non_negative(stats.fps);
+    let display_hz = safe_non_negative(stats.display_hz);
     let bitrate = safe_non_negative(stats.bitrate_mbps);
     let dl = safe_non_negative(stats.dl_mbps);
     let ahead = safe_non_negative(stats.ahead_mb);
     let buf = safe_non_negative(stats.buf_mb);
+    let speed = if stats.pitch_speed_rate.is_finite() && stats.pitch_speed_rate > 0.0 {
+        stats.pitch_speed_rate
+    } else {
+        1.0
+    };
+    let sub_cap = if stats.subtitle_nits_cap == 0 {
+        "Off".to_string()
+    } else {
+        format!("{} nits", stats.subtitle_nits_cap)
+    };
 
-    format!(
-        "MPC-PE Live Stats (Shift+I)\n\
-         Title     : {title}\n\
-         Container : {container}\n\
-         Video     : {video_codec} | {}x{} @ {fps:.2} fps | {hdr} | Dropped: {}\n\
-         Audio     : {audio_codec} | {channels}\n\
-         Rate      : {bitrate:.2} Mbps avg | DL: {dl:.2} Mbps | Ping: {} ms\n\
-         Buffer    : Ahead {ahead:.2} MB | Total {buf:.2} MB\n\
-         Theme     : {theme_name}",
-        stats.width, stats.height, stats.dropped_frames, stats.ping_ms
-    )
+    match page {
+        2 => {
+            let est_secs = if bitrate > 0.05 && ahead > 0.0 {
+                format!("{:.1}s (estimated)", (ahead * 8.0) / bitrate)
+            } else {
+                "-".to_string()
+            };
+            format!(
+                "MPC-PE Diagnostics [Page 2/3: Network & Buffer] (Shift+I)\n\
+                 Title     : {title}\n\
+                 Download  : {dl:.2} Mbps (measured) | Ping: {} ms (measured)\n\
+                 Avg Rate  : {bitrate:.2} Mbps (estimated from size/duration)\n\
+                 Forward   : {ahead:.2} MB | Horizon: {est_secs}\n\
+                 RAM Cache : {buf:.2} MB total buffered (measured)\n\
+                 Audio DSP : Pitch-Speed {speed:.2}x | Sub Nit-Cap: {sub_cap}\n\
+                 Theme     : {theme_name}",
+                stats.ping_ms
+            )
+        }
+        3 => {
+            format!(
+                "MPC-PE Diagnostics [Page 3/3: Decoder, HDR & Color Truth] (Shift+I)\n\
+                 Title     : {title}\n\
+                 Container : {container} | Video: {video_codec} ({}x{})\n\
+                 Decoder   : {decoder_backend}\n\
+                 Decision  : {decoder_reason}\n\
+                 Renderer  : {renderer_name} | Display: {display_hz:.2} Hz\n\
+                 Color     : {hdr} -> {color_path}\n\
+                 DV / Note : {dv_note}",
+                stats.width, stats.height
+            )
+        }
+        _ => {
+            format!(
+                "MPC-PE Live Stats [Page 1/3] (Shift+I)\n\
+                 Title     : {title}\n\
+                 Container : {container} | Renderer: {renderer_name}\n\
+                 Video     : {video_codec} | {}x{} @ {fps:.2} fps | {hdr} | Dropped: {}\n\
+                 Audio     : {audio_codec} | {channels} | Speed: {speed:.2}x\n\
+                 Rate      : {bitrate:.2} Mbps avg | DL: {dl:.2} Mbps | Ping: {} ms\n\
+                 Buffer    : Ahead {ahead:.2} MB | Total {buf:.2} MB\n\
+                 Theme     : {theme_name} | Decoder: {decoder_backend}",
+                stats.width, stats.height, stats.dropped_frames, stats.ping_ms
+            )
+        }
+    }
 }

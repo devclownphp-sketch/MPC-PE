@@ -1,5 +1,6 @@
 #![forbid(unsafe_code)]
 
+pub mod archive_bridge;
 pub mod bridge;
 pub mod buffer;
 pub mod container_probe;

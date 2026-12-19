@@ -11,10 +11,13 @@ http = "1"
 http-body-util = "0.1"
 hyper = { version = "1", features = ["client", "http1", "server"] }
 hyper-util = { version = "0.1", features = ["tokio"] }
+pe-archive = { path = "../pe-archive" }
 pe-hls = { path = "../pe-hls" }
 pe-ipc = { path = "../pe-ipc" }
 pe-network = { path = "../pe-network" }
 pe-settings = { path = "../pe-settings" }
+pe-shm-bridge = { path = "../pe-shm-bridge" }
+pe-shm-win = { path = "../pe-shm-win" }
 pe-types = { path = "../pe-types" }
 ring = "0.17"
 rustls = { version = "0.23", default-features = false, features = ["ring", "logging", "std", "tls12"] }

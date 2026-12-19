@@ -45,6 +45,10 @@ int32_t pe_audio_dsp_set_eq_preset(PeAudioDspHandle* handle, int32_t preset_id);
 void pe_audio_dsp_set_night_mode(PeAudioDspHandle* handle, int32_t enabled);
 void pe_audio_dsp_set_loudness(PeAudioDspHandle* handle, int32_t enabled);
 void pe_audio_dsp_reset(PeAudioDspHandle* handle);
+void pe_audio_dsp_set_pitch_speed(PeAudioDspHandle* handle, double rate, int32_t preserve_pitch);
+void pe_audio_dsp_set_replaygain(PeAudioDspHandle* handle, float linear_gain);
+void pe_audio_dsp_set_clock_ratio(PeAudioDspHandle* handle, double ratio);
+double pe_audio_display_sync_ratio(double video_fps, double display_hz);
 size_t pe_audio_dsp_process_f32(PeAudioDspHandle* handle, float* samples_inout, size_t frames);
 void pe_audio_dsp_free(PeAudioDspHandle* handle);
 
@@ -66,6 +70,7 @@ int32_t pe_search_options_best(const char* query_utf8, uint32_t* out_page_id, ch
 
 size_t pe_palette_filter_json(const char* query_utf8, size_t max_results, char* buf, size_t cap);
 size_t pe_palette_format_stats_json(const char* snapshot_json_utf8, char* buf, size_t cap);
+size_t pe_palette_format_stats_page_json(uint32_t page_idx, const char* snapshot_json_utf8, char* buf, size_t cap);
 
 size_t pe_profiles_shader_plan_json(const char* preset_id_utf8, char* buf, size_t cap);
 size_t pe_profiles_evaluate_json(const char* ctx_json_utf8, char* buf, size_t cap);
@@ -132,6 +137,31 @@ size_t pe_playlist_parse_and_sort_json(
     size_t cap
 );
 size_t pe_playlist_export_m3u(const char* items_json_utf8, char* buf, size_t cap);
+
+size_t pe_codec_select_decoder_json(const char* profile_json_utf8, const char* caps_json_utf8, char* buf, size_t cap);
+size_t pe_color_inspect_pipeline_json(const char* input_json_utf8, char* buf, size_t cap);
+uint8_t pe_color_hdr_sub_brightness(uint32_t target_nits);
+size_t pe_profiles_select_tracks_json(const char* req_json_utf8, char* buf, size_t cap);
+int32_t pe_library_record_watch_later(
+    PeLibraryHandle* handle,
+    const char* media_path_utf8,
+    uint64_t pos_ms,
+    uint64_t dur_ms,
+    uint64_t now_ms,
+    int32_t audio_track,
+    int32_t sub_track,
+    int32_t audio_delay_ms,
+    int32_t sub_delay_ms,
+    int32_t eq_preset,
+    uint32_t speed_rate_x100
+);
+size_t pe_library_get_watch_later_json(const PeLibraryHandle* handle, const char* media_path_utf8, char* buf, size_t cap);
+
+float pe_audio_replaygain_linear_from_db(float track_gain_db, float track_peak, float preamp_db);
+size_t pe_shm_benchmark_json(size_t iterations, size_t chunk_bytes, char* buf, size_t cap);
+size_t pe_network_classify_url_json(const char* url_utf8, char* buf, size_t cap);
+size_t pe_network_smb_to_unc(const char* url_utf8, char* buf, size_t cap);
+size_t pe_archive_list_media_json(const char* path_utf8, char* buf, size_t cap);
 
 #ifdef __cplusplus
 }

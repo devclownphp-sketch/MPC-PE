@@ -873,6 +873,158 @@ bool CStreamClient::StartSession(
 	return true;
 }
 
+bool CStreamClient::StartArchiveSession(
+	const CStringW& archivePath,
+	CStringW& outBridgeUrl,
+	StreamMetadataInfo& outMeta,
+	CStringW& outError)
+{
+	StopSession();
+
+	const CStringW exePath = FindStreamCoreExe();
+	if (exePath.IsEmpty() || !::PathFileExistsW(exePath)) {
+		outError = L"stream-core.exe was not found next to mpc-pe64.exe.";
+		return false;
+	}
+
+	SECURITY_ATTRIBUTES sa = {};
+	sa.nLength = sizeof(sa);
+	sa.bInheritHandle = TRUE;
+
+	HANDLE hStdinRead = nullptr, hStdinWrite = nullptr;
+	HANDLE hStdoutRead = nullptr, hStdoutWrite = nullptr;
+	if (!::CreatePipe(&hStdinRead, &hStdinWrite, &sa, 0) || !::CreatePipe(&hStdoutRead, &hStdoutWrite, &sa, 0)) {
+		if (hStdinRead) ::CloseHandle(hStdinRead);
+		if (hStdinWrite) ::CloseHandle(hStdinWrite);
+		outError = L"Failed creating pipes for archive streaming.";
+		return false;
+	}
+	::SetHandleInformation(hStdinWrite, HANDLE_FLAG_INHERIT, 0);
+	::SetHandleInformation(hStdoutRead, HANDLE_FLAG_INHERIT, 0);
+
+	STARTUPINFOW si = {};
+	si.cb = sizeof(si);
+	si.dwFlags = STARTF_USESTDHANDLES | STARTF_USESHOWWINDOW;
+	si.wShowWindow = SW_HIDE;
+	si.hStdInput = hStdinRead;
+	si.hStdOutput = hStdoutWrite;
+	si.hStdError = hStdoutWrite;
+
+	CStringW cmdLine;
+	cmdLine.Format(L"\"%s\"", exePath.GetString());
+	std::vector<wchar_t> cmdBuf(cmdLine.GetLength() + 1, L'\0');
+	wcscpy_s(cmdBuf.data(), cmdBuf.size(), cmdLine.GetString());
+
+	PROCESS_INFORMATION pi = {};
+	const BOOL launched = ::CreateProcessW(exePath, cmdBuf.data(), nullptr, nullptr, TRUE, CREATE_NO_WINDOW, nullptr, nullptr, &si, &pi);
+	::CloseHandle(hStdinRead);
+	::CloseHandle(hStdoutWrite);
+	if (!launched) {
+		::CloseHandle(hStdinWrite);
+		::CloseHandle(hStdoutRead);
+		outError = L"Failed starting stream-core.exe for archive playback.";
+		return false;
+	}
+	::CloseHandle(pi.hThread);
+
+	rapidjson::StringBuffer sb;
+	rapidjson::Writer<rapidjson::StringBuffer> writer(sb);
+	writer.StartObject();
+	writer.Key("mode");
+	writer.String("stream_archive");
+	writer.Key("file_path");
+	const CStringA pathUtf8 = WStrToUTF8(archivePath);
+	writer.String(pathUtf8.GetString(), pathUtf8.GetLength());
+	writer.EndObject();
+	CStringA payload(sb.GetString());
+	payload += "\n";
+
+	DWORD written = 0;
+	::WriteFile(hStdinWrite, payload.GetString(), static_cast<DWORD>(payload.GetLength()), &written, nullptr);
+
+	CStringA lineBuf;
+	const ULONGLONG deadline = ::GetTickCount64() + 10000ULL;
+	bool gotLine = false;
+	while (::GetTickCount64() < deadline) {
+		DWORD avail = 0;
+		if (!::PeekNamedPipe(hStdoutRead, nullptr, 0, nullptr, &avail, nullptr)) {
+			break;
+		}
+		if (avail > 0) {
+			char buf[4096];
+			DWORD bytesRead = 0;
+			if (!::ReadFile(hStdoutRead, buf, std::min<DWORD>(avail, sizeof(buf)), &bytesRead, nullptr) || bytesRead == 0) {
+				break;
+			}
+			lineBuf.Append(buf, static_cast<int>(bytesRead));
+			const int nl = lineBuf.Find('\n');
+			if (nl >= 0) {
+				lineBuf = lineBuf.Left(nl);
+				lineBuf.Trim();
+				gotLine = true;
+				break;
+			}
+		} else {
+			DWORD code = STILL_ACTIVE;
+			if (::GetExitCodeProcess(pi.hProcess, &code) && code != STILL_ACTIVE) {
+				break;
+			}
+			::Sleep(20);
+		}
+	}
+
+	if (!gotLine) {
+		CloseProcessHandles(pi.hProcess, hStdinWrite, hStdoutRead, true);
+		outError = L"Timed out inspecting archive for zero-extraction playback.";
+		return false;
+	}
+
+	rapidjson::Document doc;
+	doc.Parse(lineBuf.GetString());
+	bool ok = false;
+	if (doc.HasParseError() || !doc.IsObject() || !getJsonValue(doc, "ok", ok) || !ok) {
+		CStringW errStr;
+		if (!doc.HasParseError() && doc.IsObject()) {
+			getJsonValue(doc, "error", errStr);
+		}
+		CloseProcessHandles(pi.hProcess, hStdinWrite, hStdoutRead, true);
+		outError = errStr.IsEmpty() ? L"No uncompressed stored media entry found in archive." : errStr;
+		return false;
+	}
+
+	CStringW bridgeUrl;
+	CStringW ctrlTok;
+	if (!getJsonValue(doc, "bridge_url", bridgeUrl) || bridgeUrl.IsEmpty()) {
+		CloseProcessHandles(pi.hProcess, hStdinWrite, hStdoutRead, true);
+		outError = L"Archive bridge returned empty URL.";
+		return false;
+	}
+	getJsonValue(doc, "control_token", ctrlTok);
+	if (const auto* metaObj = GetJsonObject(doc, "metadata")) {
+		ParseMetadataObject(metaObj, outMeta);
+	}
+
+	CStringW prefix = bridgeUrl;
+	const int lastSlash = prefix.ReverseFind(L'/');
+	if (lastSlash > 0) {
+		prefix = prefix.Left(lastSlash + 1);
+	}
+
+	{
+		std::lock_guard<std::mutex> lock(m_mutex);
+		m_hProcess = pi.hProcess;
+		m_hStdinWrite = hStdinWrite;
+		m_hStdoutRead = hStdoutRead;
+		m_controlPort = 0;
+		m_controlToken = ctrlTok;
+		m_bridgePrefix = prefix;
+		m_bridgeUrl = bridgeUrl;
+		m_active.store(true);
+	}
+	outBridgeUrl = bridgeUrl;
+	return true;
+}
+
 bool CStreamClient::ControlHttpRequest(LPCWSTR verb, LPCWSTR path, CStringA& outBody) const
 {
 	INTERNET_PORT port = 0;

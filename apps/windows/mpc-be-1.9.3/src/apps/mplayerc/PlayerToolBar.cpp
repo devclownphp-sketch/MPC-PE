@@ -579,7 +579,14 @@ void CPlayerToolBar::OnCustomDraw(NMHDR *pNMHDR, LRESULT *pResult)
 
 				dc.Detach();
 			}
-			lr |= CDRF_NOTIFYITEMDRAW;
+			lr |= CDRF_NOTIFYITEMDRAW | CDRF_NOTIFYPOSTPAINT;
+			break;
+		case CDDS_POSTPAINT: {
+				CDC dc;
+				dc.Attach(pTBCD->nmcd.hdc);
+				DrawStreamTelemetry(&dc);
+				dc.Detach();
+			}
 			break;
 		case CDDS_ITEMPREPAINT:
 			lr |= TBCDRF_NOETCHEDEFFECT;
@@ -685,7 +692,14 @@ void CPlayerToolBar::OnCustomDraw(NMHDR *pNMHDR, LRESULT *pResult)
 				dc.FillSolidRect(r, GetSysColor(COLOR_BTNFACE));
 				dc.Detach();
 			}
-			lr |= CDRF_NOTIFYITEMDRAW;
+			lr |= CDRF_NOTIFYITEMDRAW | CDRF_NOTIFYPOSTPAINT;
+			break;
+		case CDDS_POSTPAINT: {
+				CDC dc;
+				dc.Attach(pTBCD->nmcd.hdc);
+				DrawStreamTelemetry(&dc);
+				dc.Detach();
+			}
 			break;
 		case CDDS_ITEMPREPAINT:
 			lr |= CDRF_NOTIFYPOSTPAINT;
@@ -771,6 +785,59 @@ void CPlayerToolBar::OnUpdateVolumeMute(CCmdUI* pCmdUI)
 {
 	pCmdUI->Enable(true);
 	pCmdUI->SetCheck(IsMuted());
+}
+
+void CPlayerToolBar::DrawStreamTelemetry(CDC* pDC)
+{
+	if (!pDC || !m_pMainFrame || !m_pMainFrame->IsStreamSessionActive()) {
+		return;
+	}
+	const CAppSettings& s = AfxGetAppSettings();
+	if (!s.bStreamHudVisible || s.nStreamHudPos != 0 || (s.uStreamHudMask & 0x1FU) == 0) {
+		return;
+	}
+	const CStringW text = m_pMainFrame->FormatStreamTelemetryLine();
+	if (text.IsEmpty()) {
+		return;
+	}
+
+	CRect rcClient, rSub, rVolume;
+	GetClientRect(&rcClient);
+	GetItemRect(10, &rSub);
+	GetItemRect(12, &rVolume);
+
+	const int pad = m_pMainFrame->ScaleX(10);
+	const int leftX = rSub.right + pad;
+	int rightBound = rVolume.left;
+	if (m_bGPUIconShow && !m_GPUIconRect.IsRectEmpty() && m_GPUIconRect.left < rightBound) {
+		rightBound = m_GPUIconRect.left;
+	}
+	const int rightX = rightBound - pad;
+	if (rightX - leftX < m_pMainFrame->ScaleX(60)) {
+		return;
+	}
+
+	CRect rcText(leftX, rcClient.top + 1, rightX, rcClient.bottom - 1);
+
+	CFont font;
+	LOGFONTW lf = {};
+	lf.lfHeight = -std::max(10, m_pMainFrame->ScaleY(12));
+	lf.lfWeight = FW_SEMIBOLD;
+	lf.lfQuality = CLEARTYPE_QUALITY;
+	wcscpy_s(lf.lfFaceName, L"Segoe UI");
+	if (!font.CreateFontIndirectW(&lf)) {
+		return;
+	}
+	CFont* pOldFont = pDC->SelectObject(&font);
+	const int oldBk = pDC->SetBkMode(TRANSPARENT);
+	const COLORREF clr = (s.nPeThemeMode == 1)
+		? RGB(255, 148, 200)
+		: (s.nPeThemeMode == 2 ? RGB(184, 24, 92) : RGB(130, 238, 155));
+	const COLORREF oldClr = pDC->SetTextColor(clr);
+	pDC->DrawTextW(text, &rcText, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
+	pDC->SetTextColor(oldClr);
+	pDC->SetBkMode(oldBk);
+	pDC->SelectObject(pOldFont);
 }
 
 BOOL CPlayerToolBar::OnVolumeUp(UINT nID)

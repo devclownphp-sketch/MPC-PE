@@ -73,6 +73,7 @@ protected:
 	CEdit m_extraHeadersEdit;
 	CComboBox m_headroomCombo;
 	CComboBox m_themeCombo;
+	CComboBox m_hudPosCombo;
 	CListBox m_queueList;
 	CListBox m_failedList;
 	CBrush m_brDarkDlgBg;
@@ -83,6 +84,8 @@ protected:
 	PanelMode m_mode = PanelMode::Url;
 	bool m_urlValid = false;
 	bool m_hasAutoProbe = false;
+	bool m_bSettingsDirty = false;
+	bool m_bInitializingControls = false;
 	bool m_playPending = false;
 	bool m_bDualStreamThrottled = false;
 	ULONGLONG m_capturedBaseHalfBps = 0;
@@ -124,11 +127,11 @@ protected:
 	void UpdateStatusSummary();
 	void UpdateLiveMetricsDisplay();
 	void SyncHudControlsFromSettings();
-	void ApplyHudCheckboxesToSettings();
+	void SyncHudPosComboFromSettings();
 	void SyncSeekControlsFromSettings();
-	void ApplySeekSettingsFromControls();
 	void SyncThemeComboFromSettings();
 	void ApplyPeThemePreset(int mode);
+	void MarkSettingsDirty(bool dirty);
 	void EnsureThemeBrushes();
 	void SyncYtDlpCheckbox();
 	void JoinProbeThread();
@@ -157,9 +160,11 @@ public:
 	afx_msg void OnBnClickedHudToggle();
 	afx_msg void OnBnClickedHudSelectAll();
 	afx_msg void OnBnClickedHudHideAll();
-	afx_msg void OnBnClickedSeekApply();
 	afx_msg void OnBnClickedSeekOpenOptions();
+	afx_msg void OnCbnSelChangeHudPos();
+	afx_msg void OnEnChangeSeekCoalesce();
 	afx_msg void OnCbnSelChangeTheme();
+	afx_msg void OnBnClickedApplySettings();
 	afx_msg void OnCbnSelChangeEstimate();
 	afx_msg void OnBnClickedOk();
 	afx_msg void OnBnClickedOpenFile();

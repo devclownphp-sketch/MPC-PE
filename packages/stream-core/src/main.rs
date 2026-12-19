@@ -3,14 +3,17 @@
 use std::io::{BufRead, Write};
 use std::path::Path;
 
+use pe_archive::{ArchiveIndex, inspect_archive};
 use pe_hls::dash::parse_dash_mpd;
 use pe_hls::{HlsPlaylist, parse_hls};
 use pe_ipc::{
     IpcAuthToken, IpcCommand, IpcPlayerStatus, IpcResponse, MAX_IPC_LINE_BYTES,
     parse_and_auth_request,
 };
-use pe_network::NetworkEntry;
+use pe_network::{NetworkEntry, ParsedNetworkUrl, classify_network_url};
+use pe_shm_bridge::{ShmBenchmarkResult, run_synthetic_shm_benchmark};
 use serde::{Deserialize, Serialize};
+use stream_core::archive_bridge::LocalArchiveBridge;
 use stream_core::bridge::LocalBridge;
 use stream_core::hls_session::{AdaptiveBridge, AdaptiveBridgeConfig, is_adaptive_url};
 use stream_core::link_scanner::{
@@ -83,6 +86,10 @@ struct LaunchRequest {
     hls_text: Option<String>,
     #[serde(default)]
     dash_text: Option<String>,
+    #[serde(default)]
+    archive_entry_index: Option<usize>,
+    #[serde(default)]
+    benchmark_iterations: Option<usize>,
 }
 
 #[derive(Deserialize)]
@@ -158,6 +165,14 @@ struct LaunchResponse {
     dash_summary: Option<DashSummaryOut>,
     #[serde(skip_serializing_if = "Option::is_none")]
     network_entries: Option<Vec<NetworkEntry>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    shm_mapping: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    shm_benchmark: Option<ShmBenchmarkResult>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    network_info: Option<ParsedNetworkUrl>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    archive_index: Option<ArchiveIndex>,
     error: Option<String>,
 }
 
@@ -185,6 +200,107 @@ async fn main() {
         }
     };
 
+    if req.mode.as_deref() == Some("inspect_network") {
+        let info = classify_network_url(&req.url);
+        emit_response(&LaunchResponse {
+            ok: true,
+            network_info: Some(info),
+            ..LaunchResponse::default()
+        });
+        return;
+    }
+
+    if req.mode.as_deref() == Some("shm_benchmark") {
+        let iters = req.benchmark_iterations.unwrap_or(512);
+        let res = run_synthetic_shm_benchmark(iters, 64 * 1024);
+        emit_response(&LaunchResponse {
+            ok: true,
+            shm_benchmark: Some(res),
+            ..LaunchResponse::default()
+        });
+        return;
+    }
+
+    if req.mode.as_deref() == Some("inspect_archive") {
+        let Some(path_str) = req.file_path.as_deref().filter(|s| !s.trim().is_empty()) else {
+            emit_error("inspect_archive requires file_path");
+            std::process::exit(1);
+        };
+        match std::fs::File::open(Path::new(path_str)) {
+            Ok(mut f) => match inspect_archive(&mut f) {
+                Ok(idx) => {
+                    emit_response(&LaunchResponse {
+                        ok: true,
+                        archive_index: Some(idx),
+                        ..LaunchResponse::default()
+                    });
+                }
+                Err(e) => {
+                    emit_error(&format!("archive inspect failed: {e:?}"));
+                    std::process::exit(2);
+                }
+            },
+            Err(e) => {
+                emit_error(&format!("cannot open archive: {e}"));
+                std::process::exit(2);
+            }
+        }
+        return;
+    }
+
+    if req.mode.as_deref() == Some("stream_archive") {
+        let Some(path_str) = req.file_path.as_deref().filter(|s| !s.trim().is_empty()) else {
+            emit_error("stream_archive requires file_path");
+            std::process::exit(1);
+        };
+        let (mut abridge, entry) =
+            match LocalArchiveBridge::start(Path::new(path_str), req.archive_entry_index).await {
+                Ok(v) => v,
+                Err(e) => {
+                    emit_error(&e.to_string());
+                    std::process::exit(2);
+                }
+            };
+        let meta = ResourceMetadata {
+            final_url_redacted: format!("archive://{}", entry.name),
+            content_length: Some(entry.byte_len),
+            content_type: Some("application/octet-stream".to_string()),
+            accept_ranges_bytes: true,
+            range_verified: true,
+            is_seekable: true,
+            etag: None,
+            last_modified: None,
+            container_format: None,
+            duration_seconds: None,
+            video_codec: None,
+            audio_codec: None,
+            video_width: None,
+            video_height: None,
+            movie_title: Some(entry.name.clone()),
+            display_filename: Some(entry.name.clone()),
+            audio_tracks: Vec::new(),
+            subtitle_tracks: Vec::new(),
+            final_url: url::Url::parse(&abridge.bridge_url())
+                .unwrap_or_else(|_| url::Url::parse("http://127.0.0.1/").expect("loopback url")),
+            allow_sensitive_headers: false,
+        };
+        emit_response(&LaunchResponse {
+            ok: true,
+            bridge_url: Some(abridge.bridge_url()),
+            control_token: Some(abridge.control_token().to_string()),
+            metadata: Some(meta),
+            ..LaunchResponse::default()
+        });
+        let eof_rx = spawn_stdin_eof_watcher();
+        tokio::select! {
+            _ = abridge.wait_for_shutdown() => {}
+            _ = eof_rx => {}
+            _ = tokio::signal::ctrl_c() => {}
+        }
+        abridge.shutdown().await;
+        return;
+    }
+
     if req.mode.as_deref() == Some("ipc_server") {
         let token = match IpcAuthToken::generate() {
             Ok(t) => t,
@@ -211,6 +327,18 @@ async fn main() {
             ..LaunchResponse::default()
         });
 
+        let live_status = std::sync::Arc::new(std::sync::Mutex::new(IpcPlayerStatus {
+            version: CURRENT_VERSION.to_string(),
+            playing: false,
+            paused: false,
+            position_ms: 0,
+            duration_ms: 0,
+            volume: 100,
+            title: "MPC-PE (Pink Edition)".to_string(),
+        }));
+        let status_for_stdin = std::sync::Arc::clone(&live_status);
+        let stdout_lock = std::sync::Arc::new(std::sync::Mutex::new(()));
+
         let (shutdown_tx, mut shutdown_rx) = tokio::sync::watch::channel(false);
         std::thread::spawn(move || {
             let mut s = String::new();
@@ -224,9 +352,20 @@ async fn main() {
                         break;
                     }
                     Ok(_) => {
-                        if s.trim().eq_ignore_ascii_case("stop") {
+                        let trimmed = s.trim();
+                        if trimmed.eq_ignore_ascii_case("stop") {
                             let _ = shutdown_tx.send(true);
                             break;
+                        }
+                        if let Ok(val) = serde_json::from_str::<serde_json::Value>(trimmed)
+                            && let Some(st_val) = val.get("status_update")
+                            && let Ok(mut parsed) =
+                                serde_json::from_value::<IpcPlayerStatus>(st_val.clone())
+                        {
+                            parsed.version = CURRENT_VERSION.to_string();
+                            if let Ok(mut cur) = status_for_stdin.lock() {
+                                *cur = parsed;
+                            }
                         }
                     }
                 }
@@ -248,6 +387,8 @@ async fn main() {
                         continue;
                     }
                     let tok_clone = token.clone();
+                    let status_clone = std::sync::Arc::clone(&live_status);
+                    let out_lock_clone = std::sync::Arc::clone(&stdout_lock);
                     tokio::spawn(async move {
                         use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
                         let (r, mut w) = stream.into_split();
@@ -279,16 +420,20 @@ async fn main() {
                             let resp = match parse_and_auth_request(raw_str, &tok_clone) {
                                 Ok(ipc_req) => {
                                     let status = match ipc_req.command {
-                                        IpcCommand::Ping | IpcCommand::GetStatus => Some(IpcPlayerStatus {
-                                            version: CURRENT_VERSION.to_string(),
-                                            playing: false,
-                                            paused: false,
-                                            position_ms: 0,
-                                            duration_ms: 0,
-                                            volume: 100,
-                                            title: "MPC-PE (Pink Edition)".to_string(),
-                                        }),
-                                        _ => None,
+                                        IpcCommand::Ping | IpcCommand::GetStatus => {
+                                            status_clone.lock().ok().map(|s| s.clone())
+                                        }
+                                        _ => {
+                                            if let Ok(cmd_val) = serde_json::to_value(&ipc_req.command) {
+                                                let evt = serde_json::json!({ "ipc_event": cmd_val });
+                                                if let Ok(_g) = out_lock_clone.lock() {
+                                                    let mut out = std::io::stdout().lock();
+                                                    let _ = writeln!(out, "{evt}");
+                                                    let _ = out.flush();
+                                                }
+                                            }
+                                            status_clone.lock().ok().map(|s| s.clone())
+                                        }
                                     };
                                     IpcResponse {
                                         id: ipc_req.id,
@@ -838,6 +983,7 @@ async fn main() {
         bridge_url: Some(bridge.bridge_url()),
         control_url: Some(bridge.control_url()),
         control_token: Some(bridge.control_token().to_string()),
+        shm_mapping: bridge.shm_mapping_name().map(str::to_string),
         metadata: Some(meta_out),
         ..LaunchResponse::default()
     });

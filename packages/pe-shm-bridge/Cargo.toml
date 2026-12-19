@@ -1,0 +1,13 @@
+[package]
+name = "pe-shm-bridge"
+version = "0.1.0"
+edition = "2024"
+license = "GPL-3.0-only"
+description = "Pure-Rust bounded shared-memory ring and zero-socket bridge protocol for MPC-PE (Pink Edition)"
+
+[lib]
+name = "pe_shm_bridge"
+path = "src/lib.rs"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }

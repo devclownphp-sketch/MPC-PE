@@ -457,6 +457,7 @@ void CAppSettings::ResetSettings()
 	nCS = CS_SEEKBAR | CS_TOOLBAR | CS_STATUSBAR;
 	bStreamHudVisible = true;
 	uStreamHudMask = 0x1F;
+	nStreamHudPos = 0;
 	nStreamSeekCoalesceMs = 160;
 	nPeThemeMode = 1;
 	bPeAutoProfiles = false;
@@ -465,6 +466,10 @@ void CAppSettings::ResetSettings()
 	bPeNightMode = false;
 	bPeLoudnessNorm = false;
 	bPeIpcEnabled = false;
+	nPeHdrSubNits = 200;
+	bPeWatchLater = true;
+	bPeSmartTrackRules = true;
+	bPePitchSpeed = true;
 
 	iDefaultVideoSize = DVS_FROMINSIDE;
 	bNoSmallUpscale = false;
@@ -919,6 +924,7 @@ void CAppSettings::LoadSettings(bool bForce/* = false*/)
 	profile.ReadBool(IDS_R_SETTINGS, L"StreamHudVisible", bStreamHudVisible);
 	profile.ReadUInt(IDS_R_SETTINGS, L"StreamHudMask", uStreamHudMask);
 	uStreamHudMask &= 0x1FU;
+	profile.ReadInt(IDS_R_SETTINGS, L"StreamHudPos", nStreamHudPos, 0, 1);
 	profile.ReadInt(IDS_R_SETTINGS, L"StreamSeekCoalesceMs", nStreamSeekCoalesceMs, 0, 500);
 	profile.ReadInt(IDS_R_SETTINGS, L"PeThemeMode", nPeThemeMode, 0, 2);
 	profile.ReadBool(IDS_R_SETTINGS, L"PeAutoProfiles", bPeAutoProfiles);
@@ -927,6 +933,10 @@ void CAppSettings::LoadSettings(bool bForce/* = false*/)
 	profile.ReadBool(IDS_R_SETTINGS, L"PeNightMode", bPeNightMode);
 	profile.ReadBool(IDS_R_SETTINGS, L"PeLoudnessNorm", bPeLoudnessNorm);
 	profile.ReadBool(IDS_R_SETTINGS, L"PeIpcEnabled", bPeIpcEnabled);
+	profile.ReadInt(IDS_R_SETTINGS, L"PeHdrSubNits", nPeHdrSubNits, 0, 400);
+	profile.ReadBool(IDS_R_SETTINGS, L"PeWatchLater", bPeWatchLater);
+	profile.ReadBool(IDS_R_SETTINGS, L"PeSmartTrackRules", bPeSmartTrackRules);
+	profile.ReadBool(IDS_R_SETTINGS, L"PePitchSpeed", bPePitchSpeed);
 
 	profile.ReadInt(IDS_R_SETTINGS, IDS_RS_DEFAULTVIDEOFRAME, iDefaultVideoSize, DVS_HALF, DVS_ZOOM2);
 	profile.ReadBool(IDS_R_SETTINGS, IDS_RS_NOSMALLUPSCALE, bNoSmallUpscale);
@@ -1660,6 +1670,7 @@ void CAppSettings::SaveSettings()
 	profile.WriteUInt(IDS_R_SETTINGS, IDS_RS_CONTROLSTATE, nCS);
 	profile.WriteBool(IDS_R_SETTINGS, L"StreamHudVisible", bStreamHudVisible);
 	profile.WriteUInt(IDS_R_SETTINGS, L"StreamHudMask", uStreamHudMask);
+	profile.WriteInt(IDS_R_SETTINGS, L"StreamHudPos", std::clamp(nStreamHudPos, 0, 1));
 	profile.WriteInt(IDS_R_SETTINGS, L"StreamSeekCoalesceMs", std::clamp(nStreamSeekCoalesceMs, 0, 500));
 	profile.WriteInt(IDS_R_SETTINGS, L"PeThemeMode", std::clamp(nPeThemeMode, 0, 2));
 	profile.WriteBool(IDS_R_SETTINGS, L"PeAutoProfiles", bPeAutoProfiles);
@@ -1668,6 +1679,10 @@ void CAppSettings::SaveSettings()
 	profile.WriteBool(IDS_R_SETTINGS, L"PeNightMode", bPeNightMode);
 	profile.WriteBool(IDS_R_SETTINGS, L"PeLoudnessNorm", bPeLoudnessNorm);
 	profile.WriteBool(IDS_R_SETTINGS, L"PeIpcEnabled", bPeIpcEnabled);
+	profile.WriteInt(IDS_R_SETTINGS, L"PeHdrSubNits", std::clamp(nPeHdrSubNits, 0, 400));
+	profile.WriteBool(IDS_R_SETTINGS, L"PeWatchLater", bPeWatchLater);
+	profile.WriteBool(IDS_R_SETTINGS, L"PeSmartTrackRules", bPeSmartTrackRules);
+	profile.WriteBool(IDS_R_SETTINGS, L"PePitchSpeed", bPePitchSpeed);
 
 	profile.WriteInt(IDS_R_SETTINGS, IDS_RS_DEFAULTVIDEOFRAME, iDefaultVideoSize);
 	profile.WriteBool(IDS_R_SETTINGS, IDS_RS_NOSMALLUPSCALE, bNoSmallUpscale);

@@ -1920,6 +1920,14 @@
 #define IDC_PE_PAGE_IPC_CHK             22155
 #define IDC_PE_PAGE_OPEN_STREAM_BTN     22156
 #define IDC_PE_PAGE_CHECK_UPD_BTN       22157
+#define IDC_STREAM_HUD_POS_LABEL        22158
+#define IDC_STREAM_HUD_POS_COMBO        22159
+#define IDC_STREAM_APPLY_BTN            22160
+#define IDC_PE_PAGE_HUD_POS_COMBO       22161
+#define IDC_PE_PAGE_PITCH_CHK           22162
+#define IDC_PE_PAGE_HDR_NITS_COMBO      22163
+#define IDC_PE_PAGE_WATCHLATER_CHK      22164
+#define IDC_PE_PAGE_TRACKRULES_CHK      22165
 
 // Next default values for new objects
 //

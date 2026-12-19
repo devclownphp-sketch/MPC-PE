@@ -944,8 +944,20 @@ public:
 	bool m_bOpenStreamQueueQueued = false;
 	HANDLE m_hPeIpcProc = nullptr;
 	HANDLE m_hPeIpcStdin = nullptr;
+	HANDLE m_hPeIpcStdout = nullptr;
+	std::thread m_peIpcReaderThread;
+	std::atomic<bool> m_bPeIpcStop{ false };
 	CStringW m_strPeIpcAddr;
 	CStringW m_strPeIpcToken;
+	UINT m_nPeStatsPage = 0;
+	double m_dPePitchSpeedRate = 1.0;
+	float m_fPeReplayGainLinear = 1.0f;
+	double m_dPeClockSyncRatio = 1.0;
+	CStringW m_strLastPrewarmedPath;
+	COLORREF m_crSavedSubPrimary = 0x00FFFFFF;
+	bool m_bPeHdrSubDimmed = false;
+	CStringA m_strCachedGpuCapsJson;
+	void* m_pPeAudioDeviceNotifier = nullptr;
 	REFERENCE_TIME m_rtLastAutoSkipTarget = -1;
 
 	void QueueCoalescedStreamSeek(REFERENCE_TIME rtSeekTo);
@@ -953,6 +965,8 @@ public:
 
 public:
 	static constexpr UINT WM_OPEN_STREAM_QUEUE_DLG = WM_APP + 210;
+	static constexpr UINT WM_PE_IPC_CMD = WM_APP + 211;
+	static constexpr UINT WM_PE_AUDIO_DEVICE_CHANGED = WM_APP + 212;
 	void LaunchNetworkStream(std::unique_ptr<CStreamClient> client, const CStringW& bridgeUrl, const StreamMetadataInfo& meta, const CStringW& displayTitle);
 	void OpenLocalMediaFile(const CStringW& filePath);
 	void SetScannedStreamResults(const ScanLinksReport& report, int activePlayableIdx = -1);
@@ -971,10 +985,15 @@ public:
 	bool QueryActiveStreamMetrics(StreamMetricsInfo& outMetrics);
 	bool SetActiveStreamBandwidthLimit(ULONGLONG bytesPerSec);
 	ULONGLONG GetActiveDurationSeconds() const;
+	CStringW FormatStreamFwdString() const;
+	CStringW FormatStreamTelemetryLine() const;
+	void RefreshStreamHudTargets();
 	void ShowPeCommandPalette();
 	void ShowPeStatsOverlay();
 	void ApplyPeThemePresetLive(int mode);
 	void ApplyPeAudioDspLive();
+	void UpdatePeReplayGainAndDisplaySync();
+	void PrewarmNextPlaylistItemIfNearEnd(REFERENCE_TIME rtNow, REFERENCE_TIME rtDur);
 	void ApplyPeShaderPresetById(const char* presetKey, bool showOsd);
 	void ApplySmartAutoProfileOnLoad();
 	bool TrySkipChapterWithPeChapters(REFERENCE_TIME rtNow, REFERENCE_TIME rtDur, bool isManual);
@@ -983,7 +1002,19 @@ public:
 	void CleanOrResyncSubtitleFile(bool stripSdh, double srcFps, double dstFps);
 	void SyncPeIpcServerState();
 	void StopPeIpcServer();
+	void PushPeIpcStatusUpdate();
+	CStringA ProbeLocalGpuCapsJson();
+	void ShowPeGpuCapabilityReport();
+	void ApplySmartTrackRulesOnLoad();
+	void SaveLocalWatchLaterOnClose();
+	void RestoreLocalWatchLaterOnLoad(bool showOsd);
+	void ApplyPeHdrSubNitCapLive(bool isHdrContent);
+	void SetPePitchLockedSpeed(double rate, bool showOsd);
+	void StartPeAudioDeviceWatcher();
+	void StopPeAudioDeviceWatcher();
 	void ExecutePePaletteAction(const CStringW& actionId);
+	LRESULT OnPeIpcCommand(WPARAM wParam, LPARAM lParam);
+	LRESULT OnPeAudioDeviceChanged(WPARAM wParam, LPARAM lParam);
 
 	afx_msg void OnFileOpenQuick();
 	afx_msg void OnFileOpenMedia();

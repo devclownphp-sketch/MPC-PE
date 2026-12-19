@@ -134,6 +134,17 @@ pub struct SavedAbLoop {
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
+pub struct WatchLaterState {
+    pub audio_track: i32,
+    pub sub_track: i32,
+    pub audio_delay_ms: i32,
+    pub sub_delay_ms: i32,
+    pub eq_preset: i32,
+    pub speed_rate_x100: u32,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct MediaLibraryEntry {
     pub path: String,
     pub last_position_ms: u64,
@@ -142,6 +153,7 @@ pub struct MediaLibraryEntry {
     pub updated_at_ms: u64,
     pub bookmarks: Vec<SceneBookmark>,
     pub loops: Vec<SavedAbLoop>,
+    pub watch_later: Option<WatchLaterState>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -188,8 +200,48 @@ impl PeLibrary {
             updated_at_ms: now_ms,
             bookmarks: Vec::new(),
             loops: Vec::new(),
+            watch_later: None,
         });
         self.entries.len() - 1
+    }
+
+    pub fn record_watch_later(
+        &mut self,
+        path: &str,
+        pos_ms: u64,
+        dur_ms: u64,
+        now_ms: u64,
+        state: WatchLaterState,
+    ) -> bool {
+        if !self.record_progress(path, pos_ms, dur_ms, now_ms) {
+            return false;
+        }
+        let clean = path.trim();
+        if let Some(entry) = self.entries.iter_mut().find(|e| e.path == clean) {
+            let clamped = WatchLaterState {
+                audio_track: state.audio_track.clamp(-1, 256),
+                sub_track: state.sub_track.clamp(-1, 256),
+                audio_delay_ms: state.audio_delay_ms.clamp(-60_000, 60_000),
+                sub_delay_ms: state.sub_delay_ms.clamp(-60_000, 60_000),
+                eq_preset: state.eq_preset.clamp(0, 4),
+                speed_rate_x100: state.speed_rate_x100.clamp(25, 400),
+            };
+            entry.watch_later = Some(clamped);
+            true
+        } else {
+            false
+        }
+    }
+
+    pub fn get_watch_later(&self, path: &str) -> Option<(u64, WatchLaterState)> {
+        if !is_storable_local_path(path) {
+            return None;
+        }
+        let clean = path.trim();
+        self.entries
+            .iter()
+            .find(|e| e.path == clean)
+            .and_then(|e| e.watch_later.clone().map(|wl| (e.last_position_ms, wl)))
     }
 
     pub fn record_progress(&mut self, path: &str, pos_ms: u64, dur_ms: u64, now_ms: u64) -> bool {

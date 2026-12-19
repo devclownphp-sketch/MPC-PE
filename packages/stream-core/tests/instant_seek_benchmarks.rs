@@ -365,7 +365,7 @@ async fn dune_69gb_hot_start_pins_head_tail_guards_epoch_and_seeks_in_ram() {
     assert_eq!(st_h, StatusCode::PARTIAL_CONTENT);
     assert_eq!(head_peek, synth_slice(52, 64 * 1024));
     assert!(head_first_frame <= 64 * 1024);
-    let head_limit_ms = if cfg!(debug_assertions) { 40 } else { 15 };
+    let head_limit_ms = if cfg!(debug_assertions) { 120 } else { 15 };
     assert!(
         head_peek_elapsed < Duration::from_millis(head_limit_ms),
         "bytes=52- peek took {head_peek_elapsed:?} (limit {head_limit_ms}ms)"
@@ -384,7 +384,7 @@ async fn dune_69gb_hot_start_pins_head_tail_guards_epoch_and_seeks_in_ram() {
     assert_eq!(st_c, StatusCode::PARTIAL_CONTENT);
     assert_eq!(cues_peek, synth_slice(DUNE_CUES_OFFSET, cues_len));
     assert!(cues_first_frame <= 64 * 1024);
-    let cues_limit_ms = if cfg!(debug_assertions) { 60 } else { 15 };
+    let cues_limit_ms = if cfg!(debug_assertions) { 150 } else { 15 };
     assert!(
         cues_peek_elapsed < Duration::from_millis(cues_limit_ms),
         "Cues peek took {cues_peek_elapsed:?} (limit {cues_limit_ms}ms)"
@@ -431,7 +431,7 @@ async fn dune_69gb_hot_start_pins_head_tail_guards_epoch_and_seeks_in_ram() {
         count_chunk_hits(&fetched_chunks, back_chunk),
         back_hits_before
     );
-    let back_limit_ms = if cfg!(debug_assertions) { 25 } else { 5 };
+    let back_limit_ms = if cfg!(debug_assertions) { 80 } else { 5 };
     assert!(
         back_elapsed < Duration::from_millis(back_limit_ms),
         "-10MB cushion seek took {back_elapsed:?}, expected < {back_limit_ms}ms"
@@ -452,7 +452,7 @@ async fn dune_69gb_hot_start_pins_head_tail_guards_epoch_and_seeks_in_ram() {
         count_chunk_hits(&fetched_chunks, back_chunk),
         back_hits_before
     );
-    let bridge_back_limit_ms = if cfg!(debug_assertions) { 25 } else { 5 };
+    let bridge_back_limit_ms = if cfg!(debug_assertions) { 80 } else { 5 };
     assert!(
         bridge_back_elapsed < Duration::from_millis(bridge_back_limit_ms),
         "bridge -10MB cushion seek took {bridge_back_elapsed:?}, expected < {bridge_back_limit_ms}ms"

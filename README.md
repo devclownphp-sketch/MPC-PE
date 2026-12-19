@@ -1,106 +1,73 @@
-# MPC-PE (Pink Edition) `1.9.3.2.4-beta` — **Beta Development Branch (`beta`)** (`@code_ec`)
+# MPC-PE (Pink Edition) `1.9.3.1.2-beta` — Rolling Beta (`@code_ec`)
 
-> **Branch Role:** Active **Beta (`beta`)** development workspace for **MPC-PE (Pink Edition)** — testing new Rust modules, speed fixes, and features before promotion to **`main`** (`MPC-BE-Stream-Complete`).
+> **Branch Policy:** `MPC-PE-Beta` (`beta`) is the clean rolling latest-changes branch maintained to the exact same standards as `main` (`MPC-PE`). All accumulated updates stay at **`1.9.3.1.2`** on `beta` until promoted as a major release to `main` (`1.9.3.1.2`), after which `beta` advances to **`1.9.3.1.3`**.
 
-**Version Format:** `1.9.3.2.4-beta` (`1.9.3` = upstream MPC-BE base version; `.2.4` = `@code_ec` **MPC-PE** Beta advancing toward `x.x.x.2.5`)  
+**Version:** `1.9.3.1.2-beta` (`1.9.3` = upstream MPC-BE base · `.1.2` = `@code_ec` **MPC-PE** release targeting `x.x.x.2.5`)  
 **Author & Publisher:** **@code_ec** ([https://t.me/code_ec](https://t.me/code_ec))  
 **Repository:** [https://github.com/devclownphp-sketch/MPC-PE](https://github.com/devclownphp-sketch/MPC-PE)  
-**Beta Portable Release:** [install/MPC-PE-Portable-Setup.exe](install/MPC-PE-Portable-Setup.exe) (`1.9.3.2.4-beta`, 100% pure-Rust Windows installer, bundles verified `yt-dlp.exe` `2026.12.12`)
+**Portable Installer:** [install/MPC-PE-Portable-Setup.exe](install/MPC-PE-Portable-Setup.exe) (100% pure-Rust setup, `mpc-pe64.exe`, bundled `yt-dlp.exe 2026.12.12` + `MpcVideoRenderer64.ax 0.11.1.2636`)
 
 ---
 
 ## Open-Source Base Attribution
 
-Built on open-source **MPC-BE (`1.9.3`)**, **MPC Video Renderer (`0.11.1`)**, **FFmpeg**, and **Rust** by **aleksoid1978 & others** (GPLv3, see `LICENSE.txt`). All upstream rights remain reserved to their original creators. Everything above that base is **`@code_ec`'s independent feature-rich player project — MPC-PE (Pink Edition)** ([https://t.me/code_ec](https://t.me/code_ec)).
+Built on open-source **MPC-BE (`1.9.3`)**, **MPC Video Renderer (`0.11.1`)**, **FFmpeg (`libavcodec 63.25.102`)**, **dav1d (`7.0.0`)**, **vvdec (`3.2.1`)**, and **Rust** by **aleksoid1978 & others** (GPLv3, see `LICENSE.txt`). Upstream rights remain reserved to their original creators; everything above that base is **`@code_ec`'s independent feature-rich player project — MPC-PE (Pink Edition)**.
 
 ---
 
-## Why MPC-PE (Pink Edition) Instead of VLC or mpv?
+## Why MPC-PE (Pink Edition)?
 
-Most players hit a practical wall when streaming large remote media files (`20 GB – 150 GB` 4K HDR / Dolby Vision remuxes):
-- **Native Windows Hardware Decoding & HDR:** DirectShow `D3D11` / `DXVA2` / `NVDEC`, bundled **MPC Video Renderer (`0.11.1`)** + automatic **EVR / EVR-CP** fallback, multi-track audio/subtitle switching, HLSL presets, and a complete mouse-and-keyboard desktop GUI without manual CLI configs.
-- **22 Safe-Rust Crates Built In (`packages/`):** Multi-worker (`6–12` connection) parallel HTTP/1.1 streaming with `<= 3.2 GiB` ahead RAM buffering, `< 5 ms` RAM cushion seeking, live Audio DSP (`10`-band EQ, Night-Mode DRC, EBU R128 loudness), dedicated `Options (O) → MPC-PE` page with live search, `33`-action `Ctrl+K` Command Palette, Smart Auto-Profiles, Auto Intro/OP/ED Chapter Skip, Lossless Clipper, Subtitle Cleaner/Resync, authenticated loopback IPC server, Ed25519-signed updates, and a 100% pure-Rust portable installer (`mpc-pe64.exe`).
+- **Zero-Socket Shared-Memory Streaming & Heavy `20–150 GB` 4K HDR Playback:** Multi-worker (`6–12` connection) pure-Rust HTTP/1.1 streaming with `<= 3.2 GiB` upcoming-only RAM cache, `8 MiB` head + `4 MiB` tail (`Cues`/`moov`) pinning, `< 5 ms` RAM seeks, Windows Named Shared-Memory direct `CAsyncFileReader` transport (`1.71 µs` / `306.8 Gbps` slab reads bypassing WinINet loopback TCP copies), `32` WinINet fallback connections, `160 ms` arrow-burst coalescing, `10s–100s` hot-start, and dual-stream `S/2` pacing.
+- **27-Crate Safe-Rust Engine (`36,118` Lines · `10.13%` Non-`ExtLib` · `62` FFI Exports · `168/168` Tests):** Live `AudioSwitcher` 10-band EQ + Night-Mode DRC + EBU R128 Loudness + **WSOLA Pitch-Locked Speed (`0.25x–4.0x`)** + **ReplayGain** + **Display-Sync Clock Ratio (`pe_audio_dsp_set_clock_ratio`)** + **Audio Device Hot-Switch (`IMMNotificationClient`)** + **Gapless Local Playlist Pre-Warm**, live **DXGI/D3D11 GPU Hardware Decoder Probe**, **HDR & Dolby Vision Profile `5/7/8.1/8.4` Truth Inspector**, **HDR Subtitle Nit-Cap (`150–300 nits`, live apply)**, **3-Page `Shift+I` Live Chain Diagnostics**, **Smart `--alang`/`--slang` Track Rules**, **Privacy-Safe Local Watch-Later Resume**, **Bi-Directional Authenticated Loopback JSON-RPC IPC**, **SMB2/3 UNC / RTSP / RTMP / SRT / FTP / SFTP** protocol support, **Zero-Extraction Stored `.zip` / `.rar` / `.iso` Streaming**, polished **`Options (O) → MPC-PE`** page with live word-by-word search + exact child focus, **`41`-Action `Ctrl+K` Command Palette**, **`Apply`/`Close`** `Ctrl+O` dialog with movable **Toolbar Gap / Top-Right** telemetry + pre-loaded `Fwd` seconds, 3 crisp themes (`Default Black` / `Pink Dark` / `Pink Light`), **Ed25519 Signed In-Place Auto-Updater** (`Help → Check for Updates` / `Ctrl+O → Updates`, verified signature + SHA-256 + silent in-place restart), and a 100% Pure-Rust Portable Setup (`mpc-pe64.exe`).
 
 ---
 
-## Honest Comparison: MPC-PE (Pink Edition) vs. Stock MPC-BE vs. VLC vs. mpv
+## Neutral Comparison: MPC-PE vs. Stock MPC-BE vs. VLC vs. mpv
 
 Legend: `✅` Full Support &nbsp;|&nbsp; `⚠️` Partial / Caveats &nbsp;|&nbsp; `❌` Not Supported
 
 | Feature / Capability | MPC-PE (`@code_ec`) | Stock MPC-BE | VLC (`3.x`) | mpv |
 |---|---|---|---|---|
-| **Windows Native HDR10 / HLG / Dolby Vision (`MPCVR 0.11.1` + `EVR`/`EVR-CP` Fallback)** | ✅ Bundled `MPCVR` + auto `EVR` fallback | ⚠️ Manual external `MPCVR` install | ⚠️ Weak HDR->SDR tone mapping | ✅ `gpu-next` (`libplacebo` Vulkan) |
-| **Heavy `20–150 GB` High-Bitrate `206` Remux Smooth Playback** | ✅ `6–12` parallel HTTP/1.1 workers + `<= 3.2 GiB` RAM | ❌ Stalls easily on high bitrate | ❌ Single stream + small `1s` cache | ⚠️ Single TCP stream by default |
-| **Instant Seek (`< 5 ms` RAM) on `69.7–150 GB` Remote `206` Files** | ✅ Pinned `8 MiB` head + `4 MiB` tail `moov`/`Cues`, metadata-read epoch guard, `32–64 MiB` back cushion, `32` WinINet loopback conns, `160 ms` arrow coalescing | ⚠️ Slow re-open per WinINet seek | ❌ Frequent 3–10s freeze / desync | ⚠️ Single TCP seek; strong with custom cache |
-| **Non-Range `200 OK` Links (`googleusercontent`, no-Cues MKV)** | ⚠️ Plays cleanly from `00:00` (no unbuffered jump) | ❌ Freezes scanning `30 GB` MKV Cues | ⚠️ Plays sequentially; weak jitter buffer | ✅ `libavformat` plays sequentially smoothly |
-| **Upcoming-Only RAM Buffer (`<= 4 GB` Total App Footprint, `0` Disk)** | ✅ Immediate behind-playhead eviction | ❌ Fixed small cache | ⚠️ Small fixed cache | ⚠️ Requires manual `mpv.conf` tuning |
-| **Pre-Play Movie/Track/Bitrate Auto-Detect + `10s–100s` Hot-Start** | ✅ Warm pre-buffer + headroom UI | ❌ None | ❌ None | ❌ None |
-| **Dual-Stream Automatic Half-Speed (`S / 2`) Sharing** | ✅ Active + hot-load split `S / 2` | ❌ None | ❌ None | ❌ None |
-| **Customizable Live Telemetry HUD (`DL`, `Fwd`, `Ping`, `UL`, `Buf`)** | ✅ Right-aligned toggleable `Bar / HUD` | ❌ None | ❌ Statistics dialog only | ⚠️ Keyboard `Shift+I` overlay |
-| **SSRF IP Blocklist + `webpki-roots` TLS + Cross-Origin Secret Strip** | ✅ Built into Rust core + no MRU history | ❌ Keeps recent URLs | ❌ Keeps recent media list | ⚠️ Configurable; allows LAN by default |
-| **Hardware Decoding (`D3D11`/`DXVA2`) + Full Windows GUI Controls** | ✅ Full upstream MPC-BE GUI | ✅ Full GUI | ✅ Full GUI | ⚠️ Minimal OSC / CLI (`mpv.conf` needed) |
-| **Custom Post-Processing Video Shaders & Smart Auto-Profiles** | ✅ 1-click HLSL presets (`Anime Crisp`, `Deband`, `Cinema Sharpen`, `Off`) + Rust Auto-Profiles (`Ctrl+K`) + `MPCVR` | ⚠️ Manual HLSL Shaders | ⚠️ Basic effects | ✅ Best (`libplacebo` / Anime4K / interpolation) |
-| **Adaptive `HLS (.m3u8)` / `DASH (.mpd)` & `yt-dlp` Web Pages** | ✅ Bundled `yt-dlp.exe` (`2026.12.12`) + pure-Rust `AdaptiveBridge` (live `/control/quality` switching + DASH VOD) | ⚠️ Basic HLS / external `yt-dlp` | ✅ Native HLS/DASH | ✅ First-class `yt-dlp` + FFmpeg |
-| **Live Options Search (`O`), Dedicated `MPC-PE` Page, `Ctrl+K` Palette & `Shift+I` Stats** | ✅ Word-by-word Options search with exact child-control focus (`pe-search`), dedicated `Options (O) → MPC-PE (Pink Edition)` page, `Ctrl+K` **33-action** Command Palette (`pe-palette`), live `Shift+I` Renderer FPS/Drops Stats OSD | ❌ None | ⚠️ Basic prefs filter | ⚠️ `Shift+I` stats only |
-| **Live Rust Audio DSP, Lossless Clipper, Subtitle Cleaner & Loopback IPC** | ✅ Live `AudioSwitcher` 10-band EQ + Night-Mode DRC + EBU R128 normalizer (`pe-audiotools`), auto Intro/OP/ED chapter skip (`pe-chapters`), lossless A-B clip export (`pe-clipper`), SDH cleaner + `25 <-> 23.976 fps` resync (`pe-subtitles`), natural `S01E01 -> S01E10` playlist sort (`pe-playlist`), authenticated loopback TCP JSON-RPC (`pe-ipc`), privacy-safe local bookmarks (`pe-library`) | ⚠️ Basic audio switcher | ✅ Built-in 10-band EQ | ⚠️ Filter flags (`mpv.conf`) |
-| **Selectable Themes (`Default Black` / `Pink Dark` / `Pink Light`)** | ✅ Exact stock `Default Black`, high-contrast `Pink Dark` (`#FF5CA8`), and soft-gradient `Pink Light` (zero layout change) + Ed25519 signed updates | ❌ None | ⚠️ Unsigned/external | ❌ Manual |
-| **Cross-Platform (`Linux`, `macOS`, `Android`, `iOS`)** | ❌ Windows x64 only (queued for `x.x.x.2.5`) | ❌ Windows only | ✅ All platforms | ✅ All major platforms |
-
-> **Neutral Summary:** Use **MPC-PE (Pink Edition)** on **Windows** for direct `20–150 GB` HTTP/HTTPS HDR movies, bundled `yt-dlp`, adaptive HLS/DASH, live Rust Audio DSP, `Options (O)` search, `Ctrl+K` Command Palette, and native Windows `MPCVR` + `EVR` GUI. Use **mpv** for Linux/macOS or Vulkan `libplacebo` shaders; use **VLC** for raw SMBv2/3 NAS shares, Chromecast, mobile devices, or discs.
+| **Windows Native HDR10 / HLG / DV RPU (`MPCVR 0.11.1` + `EVR`) & HDR Sub Nit-Cap** | ✅ Bundled `MPCVR` + honest DV inspector + `150–300 nit` sub cap | ⚠️ Manual `MPCVR`, no nit cap | ⚠️ Weak HDR->SDR tone mapping | ✅ `gpu-next` (`libplacebo` Vulkan) |
+| **Heavy `20–150 GB` High-Bitrate `206` Remux + Zero-Socket SHM Bridge** | ✅ `6–12` workers + `<= 3.2 GiB` RAM + `1.71 µs` Named SHM slab | ❌ Stalls easily | ❌ Single stream + tiny cache | ⚠️ Single TCP stream by default |
+| **Millisecond Pre-Loaded RAM Seek (`< 5 ms`) & Zero-Freeze Arrows** | ✅ Pinned head/tail + `32–64 MiB` cushion + `160 ms` coalesce | ⚠️ Slow WinINet re-open | ❌ Frequent 3–10s freeze | ⚠️ Single TCP seek |
+| **Network Protocols (`SMB`/`FTP`/`SRT`/`RTSP`/`RTMP`) & Zero-Extract Archives** | ✅ Native SMB2/3 UNC, RTSP/RTMP/SRT, stored `.zip`/`.rar`/`.iso` | ⚠️ Basic HTTP/RTSP only | ✅ Broad protocols & archives | ✅ Via FFmpeg/libarchive |
+| **Adaptive `HLS` / `DASH` (`/control/quality`) & Bundled `yt-dlp`** | ✅ Built-in `AdaptiveBridge` + bundled `yt-dlp 2026.12.12` | ⚠️ External `yt-dlp` | ✅ Native HLS/DASH | ✅ First-class `yt-dlp` + FFmpeg |
+| **Live `Options (O)` Search, `41`-Action `Ctrl+K`, 3-Page `Shift+I`, GPU Probe** | ✅ Full Rust search + child focus + 3-page chain stats + D3D11 probe | ❌ None | ⚠️ Basic prefs filter | ⚠️ `Shift+I` stats only |
+| **Live Rust Audio DSP (10-Band EQ, WSOLA Pitch Speed, Night DRC, R128, ReplayGain)** | ✅ Live inside `AudioSwitcher` + audio hot-switch + gapless warm | ⚠️ Basic switcher | ✅ 10-band EQ + scaletempo | ✅ `scaletempo2` + lavfi |
+| **Smart Auto-Profiles, Track Rules, Auto Chapter Skip, Local Watch-Later, IPC** | ✅ All wired live via `pe_ffi.dll` (`62` exports) + bi-directional IPC | ⚠️ Manual only | ⚠️ Basic resume | ✅ Scripts + JSON IPC |
+| **Privacy & Security (SSRF Blocklist, `webpki-roots`, Zero URL History, Ed25519)** | ✅ Enforced across `27` Rust crates + signed updates + cred redaction | ❌ Keeps URL MRU | ❌ Keeps recent URLs | ⚠️ Allows LAN by default |
+| **3 High-Contrast Themes (`Default Black` / `Pink Dark` / `Pink Light`)** | ✅ Live toggle, zero layout change | ❌ Stock only | ⚠️ Unsigned skins | ❌ Manual |
+| **Cross-Platform (`Linux`, `macOS`, `Android`, `iOS`)** | ❌ Windows x64 (queued for `x.x.x.2.5`) | ❌ Windows only | ✅ All platforms | ✅ All major platforms |
 
 ---
 
-## Languages & Engineering Stack (MPC-PE Layer)
+## Verified Laptop Benchmarks (`AMD Ryzen AI 7 350 w/ Radeon 860M`, `23.3 GB RAM`, `60 Hz`)
 
-| Component | Language / Stack | Verified Volume | Role |
-|---|---|---|---|
-| **Streaming Engine (`packages/stream-core/src/`)** | **Rust** (`2024` edition, `#![forbid(unsafe_code)]`, `tokio`, `hyper 1.x`, `rustls`, `webpki-roots`) | `5,492` lines (`14` modules) | Async HTTP/1.1 Keep-Alive pool, parallel `206` workers + sequential `200 OK` feeder, `3,200 MiB` RAM cache, pure-Rust container probe, SSRF/TLS policy, `/control/*` & loopback bridge |
-| **Core Automated Tests (`packages/stream-core/tests/`)** | **Rust** (`tokio::test`, `rcgen`, local HTTP mocks) | `1,922` lines (`5` suites, `26` tests) | Range math, SSRF/TLS security audits, `120–150 GB` simulated seeks, sequential `200 OK`, hot-start & throttle tests |
-| **Player Integration UI & IPC (`apps/windows/.../mplayerc/` & splitters)** | **C++20 / MFC / WinINet / DirectShow** | `2,323+` new lines (`Stream*`) + targeted hooks | `CStreamClient`, `CStreamDlg`, `CStreamLogger`, `CFlyBar` HUD, `MPCVR` loader + `EVR` fallback, `MatroskaSplitter`/`AviSplitter` URL no-Cues fix |
-| **Portable Setup Wizard (`packages/pe-installer-win/`)** | **100% Pure Rust** (`windows-sys 0.61`, `pe-installer`, LZMA2 `.tar.xz`) | `~1,000` lines (`cli.rs` `#![forbid(unsafe_code)]`, `0` `cmd.exe`) | Dark/Pink (`#FF5CA8`) Win32 Wizard UI, `HKCU` `PATH` + Open With + `MPCVR` registration, COM shortcuts, `--silent`, `--register`, `--uninstall` (retired `setup_main.cpp`) |
-| **Build & Packaging Automation (`scripts/`, `apps/`)** | **PowerShell & Windows Batch** | `~180` lines | Single-command fmt, test, security audit, MSVC Release x64 build, and `.tar.xz` portable installer packing |
+| Metric | MPC-PE `1.9.3.1.2-beta` (`installedbeta\`) | Stock `MPC-BE 1.9.3` Baseline |
+|---|---|---|
+| **Cold Window Startup** | **`365 ms`** (`MPC-PE x64 1.9.3.1.2`) | `360 ms` (`MPC-BE x64 1.9.3`) |
+| **Idle Private RAM / Working Set** | **`13.58 MB`** / `31.49 MB` (`+0.19 MB` delta!) | `13.39 MB` / `31.11 MB` |
+| **Shared-Memory Zero-Socket Slab (`1,024 × 64 KiB`)** | **`1.71 µs/read`** · **`307.5 Gbps`** (`1,023/1,024` hits) | N/A (WinINet loopback HTTP) |
+| **Zero-Extraction Stored `.zip` Indexing (`16 MB`)** | **`37 ms`** · **`0 B`** extracted to temp disk | Requires full extraction |
+| **Simulated `5–150 GB` & `69.7 GB` MKV Release Seek Suite** | **`5/5 PASS`** (`0.16 s` + `0.84 s`, `< 5 ms` RAM seeks) | N/A |
 
 ---
 
 ## Quick Start & Build
 
-- **Current Pure-Rust Workspace (`packages/` — `22` Crates, `101` `.rs` Files / `30,699` Lines / `1,047 KB` / `8.01%` Non-`ExtLib` Rust / `1.21%` Full Repo, `150/150` Tests, Pure `clippy -D warnings`):**
-  - `packages/pe-types/` (`#![forbid(unsafe_code)]`, zero deps) — shared `MPC-PE (Pink Edition)` `1.9.3.2.4` brand constants, `ReferenceTime`, `FourCc`, HDR/color enums, and bitrate math.
-  - `packages/pe-installer-win/` (`cli.rs` `#![forbid(unsafe_code)]`) — 100% pure-Rust Windows portable installer (`MPC-PE-Portable-Setup.exe`) replacing legacy `apps/installer/setup_main.cpp` with zero `cmd.exe` calls.
-  - `packages/pe-search/` (`#![forbid(unsafe_code)]`) — word-by-word & fuzzy Options (`O`) search index with exact child-control focus redirect wired live into `PPageSheet.cpp` & `PPageMpcPe.cpp`.
-  - `packages/pe-profiles/` (`#![forbid(unsafe_code)]`) — Smart Auto-Profiles rule engine (`HDR`, `Anime`, `4K`, `Night Audio`) hooked live into `OnFilePostOpenMedia` + 1-click HLSL presets (`Anime Crisp`, `Deband`, `Cinema Sharpen`, `Off`).
-  - `packages/pe-audiotools/` (`#![forbid(unsafe_code)]`, zero deps) — 10-band parametric EQ presets, EBU R128 loudness normalizer, Night-Mode dialogue compressor, stereo widener, TPDF dither, and ITU downmix mixer wired live into `AudioSwitcher` float PCM processing.
-  - `packages/pe-chapters/` (`#![forbid(unsafe_code)]`) — automatic Intro / OP / ED / Recap / Credits / Sponsor chapter detector and bounded jump merger hooked into live `IDSMChapterBag` chapters.
-  - `packages/pe-palette/` (`#![forbid(unsafe_code)]`) — `Ctrl+K` Command Palette (**`33`** fuzzy actions) and `Shift+I` aligned 8-line Live Stats Overlay formatter wired into `MainFrm.cpp` (with live `IQualProp` FPS & frame-drop counters).
-  - `packages/pe-library/` (`#![forbid(unsafe_code)]`) — privacy-safe local watch-history, scene bookmarks, and A-B loops (strictly refuses all signed/network stream URLs; atomic writes).
-  - `packages/pe-clipper/` & `packages/pe-subtitles/` (`#![forbid(unsafe_code)]`) — lossless keyframe clip/snapshot arg planner (wired to safe `CreateProcessW` `ffmpeg`) + SRT/VTT/ASS parser, SDH tag stripper, and `25fps <-> 23.976fps` resync with live reload.
-  - `packages/pe-ipc/` & `packages/pe-playlist/` (`#![forbid(unsafe_code)]`) — authenticated loopback-only TCP JSON-RPC server (`stream-core.exe` `ipc_server` mode, `64`-hex CSPRNG token) + natural `S01E01 -> S01E10` series sorter wired into `PlayerPlaylistBar` context menu & `Ctrl+K`.
-  - `packages/pe-hls/`, `pe-settings/`, `pe-network/`, `pe-installer/`, `pe-demux-mkv/`, `pe-demux-mp4/`, `pe-demux-mpeg/`, `pe-demux-avi/` (`#![forbid(unsafe_code)]`) — HLS/DASH parsers with live `/control/quality` switching, atomic settings store, WebDAV/HTTP index, safe install planner, and pure-Rust container readers.
-  - `packages/pe-ffi/` (`cdylib` + `pe_ffi.h`) — **`46` panic-guarded C-ABI exports**, live-loaded across `AudioSwitcher.cpp`, `PPageMpcPe.cpp`, `PPageSheet.cpp`, `PlayerPlaylistBar.cpp`, `MainFrm.cpp`, and `AboutDlg.cpp`.
-  - `packages/stream-core/` (`#![forbid(unsafe_code)]`, `2.0.0`) — millisecond hot-start (`8 MiB` head + `4 MiB` tail pinning, metadata-read epoch guard, `32–64 MiB` back cushion), `AdaptiveBridge` with `/control/quality`, `ipc_server` mode, multi-link scanner + bundled `yt-dlp 2026.12.12`, Ed25519 in-place auto-updater (`devclownphp-sketch/MPC-PE`).
-- **Launch Packaged Build:** Double-click `start-player.cmd`.
-- **Full Rebuild from Source (`Windows x64`, requires VS 2022 + Rust stable-msvc):**
-  ```cmd
-  build-all.cmd
+- **Install Portable Build:** Run [install/MPC-PE-Portable-Setup.exe](install/MPC-PE-Portable-Setup.exe) (or `start-player.cmd` for unpacked `dist\windows-x64\mpc-pe64.exe`).
+- **Full Verified Build (`fmt` + `clippy -D warnings` + `168` tests + `cargo audit` + `cargo deny` + MSVC x64 + Pure-Rust Setup):**
+  ```powershell
+  .\scripts\build-all.ps1
   ```
-- **Documentation:**
-  - [docs/STREAM_CORE_ARCHITECTURE.md](docs/STREAM_CORE_ARCHITECTURE.md) — Stream Core modules, languages, HTTP bridge protocol, security model, & renderer integration.
-  - [docs/CHANGELOG_AND_VERIFICATION.md](docs/CHANGELOG_AND_VERIFICATION.md) — Our `@code_ec` changes, `26/26` test & security audit results, and binary SHA-256 checksums.
+- **Official Documentation (`docs/`):**
+  - [docs/MPC_PE_ARCHITECTURE.md](docs/MPC_PE_ARCHITECTURE.md) — 27-crate Rust architecture, `mpc-pe64.exe` integration, codec audit, and security model
+  - [docs/CHANGELOG_AND_VERIFICATION.md](docs/CHANGELOG_AND_VERIFICATION.md) — Stacked release history & verified SHA-256/benchmark proofs
 
 ---
 
-## Branch & Development Workflow (`main` vs. `beta`)
+## Roadmap
 
-- **`main` (`MPC-BE-Stream-Complete/`):** Clean, verified production release (`Windows x64`, portable installer + tested build). Updated **only** after features pass full build, security audit, and live playback checks on `beta`.
-- **`beta` (`MPC-BE-Stream-Beta/`):** Exact mirror of `main` used for active development, multi-platform (`Android` / `iOS` / `macOS` / `Linux`) expansion, efficiency tuning, and experimental feature testing before merging to `main`.
-
----
-
-## Next Goal & Long-Term Roadmap
-
-1. **Multi-Platform Expansion (Milestone Target `x.x.x.2.5`):**
-   - Extend the unified **Rust (`stream-core`)** network, security, and RAM-buffering engine beyond Windows x64 to **Android, iOS/macOS, and Linux** with lightweight native UIs so every device shares the exact same fast streaming core by release `x.x.x.2.5` (preserving the upstream MPC-BE base number as `x.x.x`).
-2. **Maximum Efficiency, Speed & Lightweight Footprint:**
-   - Further optimize startup time, decoder/GPU frame pacing, RAM/CPU/battery efficiency, seek latency (`TTFF`), and compact binary size without sacrificing stability on 20–150 GB+ 4K HDR / Dolby Vision remuxes.
-3. **Feature-Rich All-in-One Replacement:**
-   - Progressively add adaptive `HLS (.m3u8)` & `MPEG-DASH (.mpd)`, LAN/NAS protocols (`SMB`, `SFTP`, `WebDAV`, `DLNA`), custom GPU/tone-mapping shaders, built-in online subtitle search + dual subtitles, casting, and extensible media tools — aiming to replace multiple separate players with one fast, clean, powerful player.
+- **Next (`1.9.3.1.2` → `main`):** Promote verified `1.9.3.1.2` mass release to `main`, then open `1.9.3.1.3-beta` for ongoing optimizations and deeper Rust migration.
+- **Long-Term (`x.x.x.2.5`):** Cross-platform **`MPC-PE`** (`Windows`, `Linux`, `Android`, `iOS/macOS`) sharing the pure-Rust core crates with native GPU rendering and minimal footprint.

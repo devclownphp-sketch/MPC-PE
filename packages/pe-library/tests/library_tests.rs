@@ -90,6 +90,7 @@ fn library_never_persists_network_or_signed_urls_even_if_injected() {
         updated_at_ms: 300,
         bookmarks: Vec::new(),
         loops: Vec::new(),
+        watch_later: None,
     });
 
     lib.save_atomic(&json_path).expect("save library");
@@ -102,6 +103,19 @@ fn library_never_persists_network_or_signed_urls_even_if_injected() {
     assert_eq!(reloaded.entries.len(), 1);
     assert_eq!(reloaded.entries[0].path, local_path);
     assert_eq!(reloaded.get_resume_ms(local_path), Some(45_000));
+
+    let wl = pe_library::WatchLaterState {
+        audio_track: 2,
+        sub_track: 1,
+        audio_delay_ms: -150,
+        sub_delay_ms: 200,
+        eq_preset: 3,
+        speed_rate_x100: 150,
+    };
+    assert!(!lib.record_watch_later(secret_url, 10_000, 60_000, 500, wl.clone()));
+    assert!(lib.record_watch_later(local_path, 48_000, 120_000, 500, wl.clone()));
+    assert_eq!(lib.get_watch_later(local_path), Some((48_000, wl)));
+    assert_eq!(lib.get_watch_later(secret_url), None);
 
     let poisoned = r#"{
         "schema_version": 1,

@@ -3,26 +3,32 @@ use std::ptr;
 
 use pe_audiotools::{EQ_BAND_COUNT, LAYOUT_5POINT1, LAYOUT_STEREO};
 use pe_ffi::{
-    pe_audio_build_mix_matrix, pe_audio_dither_config, pe_audio_dither_free, pe_audio_dither_new,
-    pe_audio_dither_process_f32, pe_audio_dsp_free, pe_audio_dsp_new, pe_audio_dsp_process_f32,
-    pe_audio_dsp_reset, pe_audio_dsp_set_eq_preset, pe_audio_dsp_set_loudness,
-    pe_audio_dsp_set_night_mode, pe_audio_eq_preset_gains, pe_avg_bitrate_mbps,
-    pe_chapters_classify, pe_chapters_find_skip_json, pe_clipper_plan_json, pe_detect_container_id,
-    pe_ipc_generate_token, pe_ipc_parse_and_auth_json, pe_library_add_bookmark, pe_library_free,
-    pe_library_get_resume_ms, pe_library_load_json, pe_library_new, pe_library_record_progress,
-    pe_library_save_atomic, pe_palette_filter_json, pe_palette_format_stats_json,
-    pe_parse_timestamp_ticks, pe_pink_accent_rgb, pe_playlist_export_m3u,
-    pe_playlist_parse_and_sort_json, pe_product_name_utf8, pe_profiles_evaluate_json,
+    pe_archive_list_media_json, pe_audio_build_mix_matrix, pe_audio_display_sync_ratio,
+    pe_audio_dither_config, pe_audio_dither_free, pe_audio_dither_new, pe_audio_dither_process_f32,
+    pe_audio_dsp_free, pe_audio_dsp_new, pe_audio_dsp_process_f32, pe_audio_dsp_reset,
+    pe_audio_dsp_set_clock_ratio, pe_audio_dsp_set_eq_preset, pe_audio_dsp_set_loudness,
+    pe_audio_dsp_set_night_mode, pe_audio_dsp_set_pitch_speed, pe_audio_dsp_set_replaygain,
+    pe_audio_eq_preset_gains, pe_audio_replaygain_linear_from_db, pe_avg_bitrate_mbps,
+    pe_chapters_classify, pe_chapters_find_skip_json, pe_clipper_plan_json,
+    pe_codec_select_decoder_json, pe_color_hdr_sub_brightness, pe_color_inspect_pipeline_json,
+    pe_detect_container_id, pe_ipc_generate_token, pe_ipc_parse_and_auth_json,
+    pe_library_add_bookmark, pe_library_free, pe_library_get_resume_ms,
+    pe_library_get_watch_later_json, pe_library_load_json, pe_library_new,
+    pe_library_record_progress, pe_library_record_watch_later, pe_library_save_atomic,
+    pe_network_classify_url_json, pe_network_smb_to_unc, pe_palette_filter_json,
+    pe_palette_format_stats_json, pe_palette_format_stats_page_json, pe_parse_timestamp_ticks,
+    pe_pink_accent_rgb, pe_playlist_export_m3u, pe_playlist_parse_and_sort_json,
+    pe_product_name_utf8, pe_profiles_evaluate_json, pe_profiles_select_tracks_json,
     pe_profiles_shader_plan_json, pe_search_options_best, pe_search_options_json,
-    pe_sub_active_text_at, pe_sub_clean_file_srt, pe_sub_clean_sdh_utf8, pe_sub_cue_count,
-    pe_sub_free, pe_sub_open_bytes, pe_sub_shift_ms, pe_version_utf8,
+    pe_shm_benchmark_json, pe_sub_active_text_at, pe_sub_clean_file_srt, pe_sub_clean_sdh_utf8,
+    pe_sub_cue_count, pe_sub_free, pe_sub_open_bytes, pe_sub_shift_ms, pe_version_utf8,
 };
 
 #[test]
 fn ffi_brand_time_and_null_guards() {
     unsafe {
         let ver = CStr::from_ptr(pe_version_utf8()).to_str().unwrap();
-        assert_eq!(ver, "1.9.3.2.4");
+        assert_eq!(ver, "1.9.3.1.2");
         let name = CStr::from_ptr(pe_product_name_utf8()).to_str().unwrap();
         assert_eq!(name, "MPC-PE (Pink Edition)");
         assert_eq!(pe_pink_accent_rgb(), 0x00FF_5CA8);
@@ -340,5 +346,134 @@ fn ffi_library_clipper_ipc_and_playlist() {
         assert_eq!(resume2, 42_000);
         pe_library_free(lib2);
         let _ = std::fs::remove_file(&lib_file);
+    }
+}
+
+#[test]
+fn ffi_phase_n1_exports_round_trip() {
+    unsafe {
+        let mut buf = [0 as c_char; 8192];
+
+        let dsp = pe_audio_dsp_new(48_000, 2);
+        assert!(!dsp.is_null());
+        pe_audio_dsp_set_pitch_speed(dsp, 1.5, 1);
+        pe_audio_dsp_set_replaygain(dsp, 0.75);
+        pe_audio_dsp_set_clock_ratio(dsp, 1.001);
+        let mut pcm = [0.2f32; 512];
+        assert_eq!(pe_audio_dsp_process_f32(dsp, pcm.as_mut_ptr(), 256), 256);
+        assert!(pcm.iter().all(|s| s.is_finite()));
+        pe_audio_dsp_free(dsp);
+
+        let ratio = pe_audio_display_sync_ratio(23.976, 60.0);
+        assert!((ratio - 1.0).abs() < 0.05);
+        let ratio24 = pe_audio_display_sync_ratio(23.976, 24.0);
+        assert!((ratio24 - (24.0 / 23.976)).abs() < 1e-4);
+
+        let snap = CString::new(r#"{"title":"Demo","container":"Matroska","video_codec":"HEVC","width":3840,"height":2160,"fps":23.976,"hdr_kind":"dolby_vision","decoder_backend":"D3D11 Hardware","renderer_name":"MPC Video Renderer","display_hz":60.0,"subtitle_nits_cap":200,"pitch_speed_rate":1.25}"#).unwrap();
+        let p1 = pe_palette_format_stats_page_json(1, snap.as_ptr(), buf.as_mut_ptr(), buf.len());
+        assert!(p1 > 20);
+        let p1s = CStr::from_ptr(buf.as_ptr()).to_str().unwrap();
+        assert!(p1s.contains("1/3") && p1s.contains("D3D11 Hardware"));
+        let p2 = pe_palette_format_stats_page_json(2, snap.as_ptr(), buf.as_mut_ptr(), buf.len());
+        assert!(p2 > 20);
+        let p3 = pe_palette_format_stats_page_json(3, snap.as_ptr(), buf.as_mut_ptr(), buf.len());
+        assert!(p3 > 20);
+
+        let prof = CString::new(r#"{"codec":"hevc","bit_depth":10,"chroma":"yuv420","width":3840,"height":2160,"interlaced":false}"#).unwrap();
+        let caps = CString::new(r#"{"adapter_name":"AMD Radeon 860M","vendor":"amd","h264_8bit_420":true,"hevc_8bit_420":true,"hevc_10bit_420":true,"hevc_10bit_422":false,"av1_10bit_420":true,"max_width":7680,"max_height":4320}"#).unwrap();
+        let cn =
+            pe_codec_select_decoder_json(prof.as_ptr(), caps.as_ptr(), buf.as_mut_ptr(), buf.len());
+        assert!(cn > 10);
+        let cjson = CStr::from_ptr(buf.as_ptr()).to_str().unwrap();
+        assert!(cjson.contains("\"use_hardware\":true") && cjson.contains("D3D11"));
+
+        let col = CString::new(r#"{"hdr_kind":"dolby_vision","dv_profile":"profile81","renderer":"mpc_video_renderer","os_hdr_display_active":true}"#).unwrap();
+        let coln = pe_color_inspect_pipeline_json(col.as_ptr(), buf.as_mut_ptr(), buf.len());
+        assert!(coln > 10);
+        let coljson = CStr::from_ptr(buf.as_ptr()).to_str().unwrap();
+        assert!(coljson.contains("HDR10") && coljson.contains("Profile 8.1"));
+
+        let b200 = pe_color_hdr_sub_brightness(200);
+        let b0 = pe_color_hdr_sub_brightness(0);
+        assert!(b200 > 120 && b200 < 200);
+        assert_eq!(b0, 255);
+
+        let tracks = CString::new(r#"{"audio":[{"index":0,"language":"eng","title":"English 5.1","is_default":true},{"index":1,"language":"jpn","title":"Japanese Original","is_default":false}],"subtitles":[{"index":0,"language":"eng","title":"English SDH","is_sdh":true},{"index":1,"language":"eng","title":"English Signs & Songs","is_forced":true}]}"#).unwrap();
+        let trn = pe_profiles_select_tracks_json(tracks.as_ptr(), buf.as_mut_ptr(), buf.len());
+        assert!(trn > 10);
+        let trjson = CStr::from_ptr(buf.as_ptr()).to_str().unwrap();
+        assert!(trjson.contains("\"subtitle_index\":1"));
+
+        let lib = pe_library_new();
+        assert!(!lib.is_null());
+        let local_p = CString::new("C:\\Videos\\Movie.mkv").unwrap();
+        let url_p = CString::new("https://example.com/signed.mkv?token=secret").unwrap();
+        assert_eq!(
+            pe_library_record_watch_later(
+                lib,
+                local_p.as_ptr(),
+                90_000,
+                3_600_000,
+                1_700_000_000,
+                2,
+                1,
+                -40,
+                120,
+                3,
+                125
+            ),
+            1
+        );
+        assert_eq!(
+            pe_library_record_watch_later(
+                lib,
+                url_p.as_ptr(),
+                90_000,
+                3_600_000,
+                1_700_000_000,
+                0,
+                0,
+                0,
+                0,
+                0,
+                100
+            ),
+            0
+        );
+        let wln =
+            pe_library_get_watch_later_json(lib, local_p.as_ptr(), buf.as_mut_ptr(), buf.len());
+        assert!(wln > 10);
+        let wljson = CStr::from_ptr(buf.as_ptr()).to_str().unwrap();
+        assert!(
+            wljson.contains("\"position_ms\":90000") && wljson.contains("\"speed_rate_x100\":125")
+        );
+        pe_library_free(lib);
+
+        let rg = pe_audio_replaygain_linear_from_db(-6.0, 0.95, 0.0);
+        assert!(rg > 0.45 && rg < 0.55);
+
+        let shmn = pe_shm_benchmark_json(128, 64 * 1024, buf.as_mut_ptr(), buf.len());
+        assert!(shmn > 20);
+        let shm_json = CStr::from_ptr(buf.as_ptr()).to_str().unwrap();
+        assert!(shm_json.contains("\"throughput_mbps\""));
+
+        let smb = CString::new("smb://nas.home/Videos/Demo.mkv").unwrap();
+        let netn = pe_network_classify_url_json(smb.as_ptr(), buf.as_mut_ptr(), buf.len());
+        assert!(netn > 20);
+        let net_json = CStr::from_ptr(buf.as_ptr()).to_str().unwrap();
+        assert!(net_json.contains("\"native_windows_unc\""));
+
+        let uncn = pe_network_smb_to_unc(smb.as_ptr(), buf.as_mut_ptr(), buf.len());
+        assert!(uncn > 5);
+        assert_eq!(
+            CStr::from_ptr(buf.as_ptr()).to_str().unwrap(),
+            "\\\\nas.home\\Videos\\Demo.mkv"
+        );
+
+        let missing = CString::new("C:\\nonexistent_pe_archive_12345.zip").unwrap();
+        assert_eq!(
+            pe_archive_list_media_json(missing.as_ptr(), buf.as_mut_ptr(), buf.len()),
+            0
+        );
     }
 }

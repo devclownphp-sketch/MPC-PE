@@ -327,6 +327,7 @@ void CStreamDlg::DoDataExchange(CDataExchange* pDX)
 	DDX_Control(pDX, IDC_STREAM_HEADERS_EDIT, m_extraHeadersEdit);
 	DDX_Control(pDX, IDC_STREAM_HEADROOM_COMBO, m_headroomCombo);
 	DDX_Control(pDX, IDC_STREAM_THEME_COMBO, m_themeCombo);
+	DDX_Control(pDX, IDC_STREAM_HUD_POS_COMBO, m_hudPosCombo);
 	DDX_Control(pDX, IDC_STREAM_QUEUE_LIST, m_queueList);
 	DDX_Control(pDX, IDC_STREAM_FAILED_LIST, m_failedList);
 }
@@ -356,10 +357,12 @@ BEGIN_MESSAGE_MAP(CStreamDlg, CResizableDialog)
 	ON_BN_CLICKED(IDC_STREAM_HUD_ALL, OnBnClickedHudSelectAll)
 	ON_BN_CLICKED(IDC_STREAM_HUD_HIDE, OnBnClickedHudHideAll)
 	ON_BN_CLICKED(IDC_STREAM_SEEK_OPEN_OPTS_BTN, OnBnClickedSeekOpenOptions)
-	ON_BN_CLICKED(IDC_STREAM_SEEK_APPLY_BTN, OnBnClickedSeekApply)
+	ON_CBN_SELCHANGE(IDC_STREAM_HUD_POS_COMBO, OnCbnSelChangeHudPos)
+	ON_EN_CHANGE(IDC_STREAM_SEEK_COALESCE_EDIT, OnEnChangeSeekCoalesce)
 	ON_CBN_SELCHANGE(IDC_STREAM_THEME_COMBO, OnCbnSelChangeTheme)
 	ON_CBN_SELCHANGE(IDC_STREAM_HEADROOM_COMBO, OnCbnSelChangeEstimate)
 	ON_BN_CLICKED(IDOK, OnBnClickedOk)
+	ON_BN_CLICKED(IDC_STREAM_APPLY_BTN, OnBnClickedApplySettings)
 	ON_BN_CLICKED(IDC_STREAM_OPEN_FILE_BTN, OnBnClickedOpenFile)
 	ON_BN_CLICKED(IDC_STREAM_BOTTOM_OPTS_BTN, OnBnClickedSeekOpenOptions)
 	ON_BN_CLICKED(IDC_STREAM_CHECK_UPDATE_BTN, OnBnClickedCheckUpdates)
@@ -393,10 +396,15 @@ BOOL CStreamDlg::OnInitDialog()
 	}
 	m_headroomCombo.SetCurSel(1);
 
+	m_bInitializingControls = true;
 	m_themeCombo.AddString(L"Default Black (Classic)");
 	m_themeCombo.AddString(L"Pink Dark (Pink Edition)");
 	m_themeCombo.AddString(L"Pink Light (Light Edition)");
 	SyncThemeComboFromSettings();
+
+	m_hudPosCombo.AddString(L"Toolbar (Between SUB & GPU)");
+	m_hudPosCombo.AddString(L"Top-Right Corner (FlyBar)");
+	SyncHudPosComboFromSettings();
 
 	m_urlEdit.SetCueBanner(L"https://example.com/movie-remux.mkv");
 	m_authEdit.SetCueBanner(L"Bearer ... (optional, session memory only)");
@@ -444,6 +452,7 @@ BOOL CStreamDlg::OnInitDialog()
 	AddAnchor(IDC_STREAM_BOTTOM_OPTS_BTN, BOTTOM_LEFT);
 	AddAnchor(IDC_STREAM_CHECK_UPDATE_BTN, BOTTOM_LEFT);
 	AddAnchor(IDOK, BOTTOM_RIGHT);
+	AddAnchor(IDC_STREAM_APPLY_BTN, BOTTOM_RIGHT);
 	AddAnchor(IDCANCEL, BOTTOM_RIGHT);
 
 	CRect r;
@@ -453,6 +462,8 @@ BOOL CStreamDlg::OnInitDialog()
 	SyncYtDlpCheckbox();
 	SyncHudControlsFromSettings();
 	SyncSeekControlsFromSettings();
+	m_bInitializingControls = false;
+	MarkSettingsDirty(false);
 	RefreshQueueAndFailedUI();
 	SetPanelMode(m_initialMode);
 	UpdateUrlValidation();
@@ -549,12 +560,13 @@ void CStreamDlg::SetPanelMode(PanelMode mode)
 		IDC_STREAM_HUD_BUF,
 		IDC_STREAM_HUD_ALL,
 		IDC_STREAM_HUD_HIDE,
+		IDC_STREAM_HUD_POS_LABEL,
+		IDC_STREAM_HUD_POS_COMBO,
 		IDC_STREAM_SEEK_HDR,
 		IDC_STREAM_SEEK_SMALL_LBL,
 		IDC_STREAM_SEEK_OPEN_OPTS_BTN,
 		IDC_STREAM_SEEK_COALESCE_LBL,
 		IDC_STREAM_SEEK_COALESCE_EDIT,
-		IDC_STREAM_SEEK_APPLY_BTN,
 		IDC_STREAM_THEME_LABEL,
 		IDC_STREAM_THEME_COMBO,
 		IDC_STREAM_HUD_NOTE
@@ -614,8 +626,17 @@ bool CStreamDlg::ValidateStreamUrl(const CStringW& rawUrl, CStringW& outReason) 
 	trimmed.Trim();
 
 	if (trimmed.IsEmpty()) {
-		outReason = L"Paste an http:// or https:// direct media URL.";
+		outReason = L"Paste an http(s)://, smb://, ftp://, srt://, rtsp://, rtmp://, or \\\\server\\share URL.";
 		return false;
+	}
+
+	if (trimmed.Left(2) == L"\\\\") {
+		if (trimmed.GetLength() < 5 || trimmed.Find(L"\\..\\") >= 0 || trimmed.Find(L"/") >= 0) {
+			outReason = L"Invalid SMB/UNC share path.";
+			return false;
+		}
+		outReason = L"Valid Windows SMB2/3 UNC share. Ready to Play.";
+		return true;
 	}
 
 	for (int i = 0; i < trimmed.GetLength(); ++i) {
@@ -626,6 +647,26 @@ bool CStreamDlg::ValidateStreamUrl(const CStringW& rawUrl, CStringW& outReason) 
 		}
 	}
 
+	CStringW lower = trimmed;
+	lower.MakeLower();
+	if (lower.Left(6) == L"smb://") {
+		if (lower.Find(L"/../") >= 0 || lower.Find(L"%2e%2e") >= 0 || trimmed.GetLength() < 10) {
+			outReason = L"Invalid SMB URL (path traversal blocked).";
+			return false;
+		}
+		outReason = L"Valid SMB2/3 share URL (maps safely to Windows UNC). Ready to Play.";
+		return true;
+	}
+	if (lower.Left(6) == L"srt://" || lower.Left(7) == L"rtsp://" || lower.Left(8) == L"rtsps://"
+		|| lower.Left(7) == L"rtmp://" || lower.Left(8) == L"rtmps://") {
+		outReason = L"Valid live broadcast stream URL (SRT/RTSP/RTMP). Ready to Play.";
+		return true;
+	}
+	if (lower.Left(6) == L"ftp://" || lower.Left(7) == L"ftps://" || lower.Left(7) == L"sftp://") {
+		outReason = L"Valid network file protocol URL (FTP/SFTP). Ready to Play.";
+		return true;
+	}
+
 	CUrlParser parser;
 	if (!parser.Parse(trimmed) || !parser.IsValid()) {
 		outReason = L"URL syntax is invalid.";
@@ -634,7 +675,7 @@ bool CStreamDlg::ValidateStreamUrl(const CStringW& rawUrl, CStringW& outReason) 
 
 	const INTERNET_SCHEME scheme = parser.GetScheme();
 	if (scheme != INTERNET_SCHEME_HTTP && scheme != INTERNET_SCHEME_HTTPS) {
-		outReason = L"Only http:// and https:// URLs are permitted.";
+		outReason = L"Supported protocols: http(s), smb, ftp(s), sftp, srt, rtsp(s), rtmp(s), UNC.";
 		return false;
 	}
 
@@ -710,6 +751,17 @@ void CStreamDlg::ScheduleAutoProbe()
 		UpdateStatusSummary();
 		UpdateBandwidthEstimate();
 		UpdateLiveMetricsDisplay();
+		return;
+	}
+
+	CStringW checkUrl;
+	m_urlEdit.GetWindowTextW(checkUrl);
+	checkUrl.Trim();
+	CStringW lowerUrl = checkUrl;
+	lowerUrl.MakeLower();
+	const bool isHttpLike = (lowerUrl.Left(7) == L"http://" || lowerUrl.Left(8) == L"https://");
+	if (!isHttpLike) {
+		UpdateStatusSummary();
 		return;
 	}
 
@@ -1116,15 +1168,8 @@ void CStreamDlg::SyncYtDlpCheckbox()
 
 void CStreamDlg::OnBnClickedYtDlpToggle()
 {
-	CAppSettings& s = AfxGetAppSettings();
-	if (auto* pBtn = static_cast<CButton*>(GetDlgItem(IDC_STREAM_YTDLP_CHK))) {
-		s.bYdlEnable = (pBtn->GetCheck() == BST_CHECKED);
-	}
-	CStringW logMsg;
-	logMsg.Format(L"yt-dlp toggled enabled=%d", s.bYdlEnable ? 1 : 0);
-	StreamLogger::LogAction(L"dialog", logMsg);
-	if (m_urlValid) {
-		ScheduleAutoProbe();
+	if (!m_bInitializingControls) {
+		MarkSettingsDirty(true);
 	}
 }
 
@@ -1390,8 +1435,11 @@ void CStreamDlg::OnEnChangeHeaders()
 void CStreamDlg::OnBnClickedTabUrl()
 {
 	UpdateStatusSummary();
-	SyncHudControlsFromSettings();
-	SyncSeekControlsFromSettings();
+	if (!m_bSettingsDirty) {
+		SyncHudControlsFromSettings();
+		SyncHudPosComboFromSettings();
+		SyncSeekControlsFromSettings();
+	}
 	SetPanelMode(PanelMode::Url);
 }
 
@@ -1422,25 +1470,22 @@ void CStreamDlg::SyncHudControlsFromSettings()
 	setChk(IDC_STREAM_HUD_BUF,  (s.uStreamHudMask & 0x10U) != 0);
 }
 
-void CStreamDlg::ApplyHudCheckboxesToSettings()
+void CStreamDlg::SyncHudPosComboFromSettings()
 {
-	CAppSettings& s = AfxGetAppSettings();
-	auto isChk = [this](UINT id) -> bool {
-		if (auto* pBtn = static_cast<CButton*>(GetDlgItem(id))) {
-			return pBtn->GetCheck() == BST_CHECKED;
-		}
-		return false;
-	};
-	s.bStreamHudVisible = isChk(IDC_STREAM_HUD_SHOW);
-	UINT mask = 0;
-	if (isChk(IDC_STREAM_HUD_DL))   mask |= 0x01U;
-	if (isChk(IDC_STREAM_HUD_FWD))  mask |= 0x02U;
-	if (isChk(IDC_STREAM_HUD_PING)) mask |= 0x04U;
-	if (isChk(IDC_STREAM_HUD_UL))   mask |= 0x08U;
-	if (isChk(IDC_STREAM_HUD_BUF))  mask |= 0x10U;
-	s.uStreamHudMask = mask;
-	if (m_pMainFrame && ::IsWindow(m_pMainFrame->m_hWnd)) {
-		m_pMainFrame->FlyBarSetPos();
+	if (::IsWindow(m_hudPosCombo.m_hWnd)) {
+		const int pos = std::clamp(AfxGetAppSettings().nStreamHudPos, 0, 1);
+		m_hudPosCombo.SetCurSel(pos);
+	}
+}
+
+void CStreamDlg::MarkSettingsDirty(bool dirty)
+{
+	m_bSettingsDirty = dirty;
+	if (CWnd* pApply = GetDlgItem(IDC_STREAM_APPLY_BTN)) {
+		pApply->EnableWindow(dirty ? TRUE : FALSE);
+	}
+	if (dirty) {
+		SetDlgItemTextW(IDC_STREAM_HUD_NOTE, L"Pending changes - click Apply to save, or Close to discard.");
 	}
 }
 
@@ -1467,25 +1512,9 @@ void CStreamDlg::SyncSeekControlsFromSettings()
 	SetDlgItemTextW(IDC_STREAM_SEEK_SMALL_LBL, summary);
 	CStringW delayStr;
 	delayStr.Format(L"%d", std::clamp(s.nStreamSeekCoalesceMs, 0, 500));
+	m_bInitializingControls = true;
 	SetDlgItemTextW(IDC_STREAM_SEEK_COALESCE_EDIT, delayStr);
-}
-
-void CStreamDlg::ApplySeekSettingsFromControls()
-{
-	CAppSettings& s = AfxGetAppSettings();
-	CStringW delayTxt;
-	GetDlgItemTextW(IDC_STREAM_SEEK_COALESCE_EDIT, delayTxt);
-	delayTxt.Trim();
-	if (!delayTxt.IsEmpty()) {
-		const int delayMs = _wtoi(delayTxt.GetString());
-		s.nStreamSeekCoalesceMs = std::clamp(delayMs, 0, 500);
-	}
-	s.SaveSettings();
-	SyncSeekControlsFromSettings();
-	CStringW logMsg;
-	logMsg.Format(L"seek_settings_synced small_ms=%d med_ms=%d large_ms=%d coalesce_ms=%d fast_seek=%d",
-		s.nJumpDistS, s.nJumpDistM, s.nJumpDistL, s.nStreamSeekCoalesceMs, s.fFastSeek ? 1 : 0);
-	StreamLogger::LogAction(L"dialog", logMsg);
+	m_bInitializingControls = false;
 }
 
 void CStreamDlg::OnBnClickedSeekOpenOptions()
@@ -1498,39 +1527,121 @@ void CStreamDlg::OnBnClickedSeekOpenOptions()
 
 void CStreamDlg::OnBnClickedTabHud()
 {
-	SyncHudControlsFromSettings();
-	SyncSeekControlsFromSettings();
+	if (!m_bSettingsDirty) {
+		SyncHudControlsFromSettings();
+		SyncHudPosComboFromSettings();
+		SyncSeekControlsFromSettings();
+		SyncThemeComboFromSettings();
+	}
 	SetPanelMode(PanelMode::Hud);
 }
 
 void CStreamDlg::OnBnClickedHudToggle()
 {
-	ApplyHudCheckboxesToSettings();
-}
-
-void CStreamDlg::OnBnClickedSeekApply()
-{
-	ApplySeekSettingsFromControls();
+	if (!m_bInitializingControls) {
+		MarkSettingsDirty(true);
+	}
 }
 
 void CStreamDlg::OnBnClickedHudSelectAll()
 {
-	CAppSettings& s = AfxGetAppSettings();
-	s.bStreamHudVisible = true;
-	s.uStreamHudMask = 0x1FU;
-	SyncHudControlsFromSettings();
-	if (m_pMainFrame && ::IsWindow(m_pMainFrame->m_hWnd)) {
-		m_pMainFrame->FlyBarSetPos();
-	}
+	auto setChk = [this](UINT id, bool checked) {
+		if (auto* pBtn = static_cast<CButton*>(GetDlgItem(id))) {
+			pBtn->SetCheck(checked ? BST_CHECKED : BST_UNCHECKED);
+		}
+	};
+	setChk(IDC_STREAM_HUD_SHOW, true);
+	setChk(IDC_STREAM_HUD_DL, true);
+	setChk(IDC_STREAM_HUD_FWD, true);
+	setChk(IDC_STREAM_HUD_PING, true);
+	setChk(IDC_STREAM_HUD_UL, true);
+	setChk(IDC_STREAM_HUD_BUF, true);
+	MarkSettingsDirty(true);
 }
 
 void CStreamDlg::OnBnClickedHudHideAll()
 {
+	if (auto* pBtn = static_cast<CButton*>(GetDlgItem(IDC_STREAM_HUD_SHOW))) {
+		pBtn->SetCheck(BST_UNCHECKED);
+	}
+	MarkSettingsDirty(true);
+}
+
+void CStreamDlg::OnCbnSelChangeHudPos()
+{
+	if (!m_bInitializingControls) {
+		MarkSettingsDirty(true);
+	}
+}
+
+void CStreamDlg::OnEnChangeSeekCoalesce()
+{
+	if (!m_bInitializingControls) {
+		MarkSettingsDirty(true);
+	}
+}
+
+void CStreamDlg::OnBnClickedApplySettings()
+{
 	CAppSettings& s = AfxGetAppSettings();
-	s.bStreamHudVisible = false;
-	SyncHudControlsFromSettings();
+	auto isChk = [this](UINT id) -> bool {
+		if (auto* pBtn = static_cast<CButton*>(GetDlgItem(id))) {
+			return pBtn->GetCheck() == BST_CHECKED;
+		}
+		return false;
+	};
+
+	const bool oldYtDlp = s.bYdlEnable;
+	s.bYdlEnable = isChk(IDC_STREAM_YTDLP_CHK);
+	s.bStreamHudVisible = isChk(IDC_STREAM_HUD_SHOW);
+
+	UINT mask = 0;
+	if (isChk(IDC_STREAM_HUD_DL))   mask |= 0x01U;
+	if (isChk(IDC_STREAM_HUD_FWD))  mask |= 0x02U;
+	if (isChk(IDC_STREAM_HUD_PING)) mask |= 0x04U;
+	if (isChk(IDC_STREAM_HUD_UL))   mask |= 0x08U;
+	if (isChk(IDC_STREAM_HUD_BUF))  mask |= 0x10U;
+	s.uStreamHudMask = mask;
+
+	if (::IsWindow(m_hudPosCombo.m_hWnd)) {
+		const int pos = m_hudPosCombo.GetCurSel();
+		if (pos >= 0 && pos <= 1) {
+			s.nStreamHudPos = pos;
+		}
+	}
+
+	CStringW delayTxt;
+	GetDlgItemTextW(IDC_STREAM_SEEK_COALESCE_EDIT, delayTxt);
+	delayTxt.Trim();
+	if (!delayTxt.IsEmpty()) {
+		s.nStreamSeekCoalesceMs = std::clamp(_wtoi(delayTxt.GetString()), 0, 500);
+	}
+
+	const int oldTheme = s.nPeThemeMode;
+	int newTheme = oldTheme;
+	if (::IsWindow(m_themeCombo.m_hWnd)) {
+		const int sel = m_themeCombo.GetCurSel();
+		if (sel >= 0 && sel <= 2) {
+			newTheme = sel;
+		}
+	}
+
+	if (newTheme != oldTheme) {
+		ApplyPeThemePreset(newTheme);
+	} else {
+		s.SaveSettings();
+	}
+
 	if (m_pMainFrame && ::IsWindow(m_pMainFrame->m_hWnd)) {
-		m_pMainFrame->FlyBarSetPos();
+		m_pMainFrame->RefreshStreamHudTargets();
+	}
+
+	SyncSeekControlsFromSettings();
+	MarkSettingsDirty(false);
+	SetDlgItemTextW(IDC_STREAM_HUD_NOTE, L"Settings applied. Click Close when finished.");
+
+	if (oldYtDlp != s.bYdlEnable && m_urlValid) {
+		ScheduleAutoProbe();
 	}
 }
 
@@ -1554,6 +1665,57 @@ void CStreamDlg::OnBnClickedOk()
 	m_url.Trim();
 	m_authEdit.GetWindowTextW(m_authHeader);
 	m_extraHeadersEdit.GetWindowTextW(m_extraHeaders);
+
+	CStringW lowerPlay = m_url;
+	lowerPlay.MakeLower();
+	if (lowerPlay.Left(2) == L"\\\\" || lowerPlay.Left(6) == L"smb://") {
+		CStringW targetUnc = m_url;
+		if (lowerPlay.Left(6) == L"smb://") {
+			const CStringW ffiPath = GetProgramDir() + L"pe_ffi.dll";
+			HMODULE hPeFfi = ::LoadLibraryExW(ffiPath, nullptr, LOAD_WITH_ALTERED_SEARCH_PATH);
+			bool mapped = false;
+			if (hPeFfi) {
+				using PeSmbToUncFn = size_t(__cdecl*)(const char*, char*, size_t);
+				auto fn = reinterpret_cast<PeSmbToUncFn>(::GetProcAddress(hPeFfi, "pe_network_smb_to_unc"));
+				if (fn) {
+					const CStringA u8 = WStrToUTF8(m_url);
+					char outBuf[4096] = {};
+					const size_t n = fn(u8.GetString(), outBuf, sizeof(outBuf));
+					if (n > 0) {
+						targetUnc = UTF8ToWStr(outBuf);
+						mapped = true;
+					}
+				}
+				::FreeLibrary(hPeFfi);
+			}
+			if (!mapped) {
+				AfxMessageBox(L"Invalid SMB share URL. Expected smb://server/share/file.mkv", MB_ICONWARNING | MB_OK);
+				return;
+			}
+		}
+		m_closing.store(true);
+		CancelAutoProbe();
+		JoinAutoProbeThread();
+		StopWarmClient();
+		if (m_pMainFrame && ::IsWindow(m_pMainFrame->m_hWnd)) {
+			m_pMainFrame->OpenLocalMediaFile(targetUnc);
+		}
+		OnOK();
+		return;
+	}
+	if (lowerPlay.Left(6) == L"srt://" || lowerPlay.Left(7) == L"rtsp://" || lowerPlay.Left(8) == L"rtsps://"
+		|| lowerPlay.Left(7) == L"rtmp://" || lowerPlay.Left(8) == L"rtmps://"
+		|| lowerPlay.Left(6) == L"ftp://" || lowerPlay.Left(7) == L"ftps://" || lowerPlay.Left(7) == L"sftp://") {
+		m_closing.store(true);
+		CancelAutoProbe();
+		JoinAutoProbeThread();
+		StopWarmClient();
+		if (m_pMainFrame && ::IsWindow(m_pMainFrame->m_hWnd)) {
+			m_pMainFrame->OpenLocalMediaFile(m_url);
+		}
+		OnOK();
+		return;
+	}
 
 	const CStringW currentKey = BuildRequestKey();
 	if (m_hasAutoProbe && m_autoProbedKey == currentKey && m_warmClient && m_warmClient->IsRunning() && !m_warmBridgeUrl.IsEmpty()) {
@@ -1705,8 +1867,9 @@ void CStreamDlg::OnBnClickedOpenFile()
 {
 	StreamLogger::LogAction(L"dialog", L"Browse File clicked");
 	constexpr LPCWSTR kFilter =
-		L"Video & Link Files (*.mkv;*.mp4;*.avi;*.mov;*.webm;*.ts;*.m2ts;*.wmv;*.flv;*.m4v;*.mpg;*.mpeg;*.mp3;*.flac;*.wav;*.txt)|"
-		L"*.mkv;*.mp4;*.avi;*.mov;*.webm;*.ts;*.m2ts;*.wmv;*.flv;*.m4v;*.mpg;*.mpeg;*.mp3;*.flac;*.wav;*.m4a;*.aac;*.opus;*.ogg;*.txt|"
+		L"Video, Archive & Link Files (*.mkv;*.mp4;*.avi;*.mov;*.webm;*.ts;*.m2ts;*.wmv;*.flv;*.m4v;*.mpg;*.mpeg;*.mp3;*.flac;*.wav;*.zip;*.rar;*.iso;*.txt)|"
+		L"*.mkv;*.mp4;*.avi;*.mov;*.webm;*.ts;*.m2ts;*.wmv;*.flv;*.m4v;*.mpg;*.mpeg;*.mp3;*.flac;*.wav;*.m4a;*.aac;*.opus;*.ogg;*.zip;*.rar;*.iso;*.txt|"
+		L"Media Archives (Zero-Extract: *.zip;*.rar;*.iso)|*.zip;*.rar;*.iso|"
 		L"Link List Text Files (*.txt)|*.txt|"
 		L"Video Files (*.mkv;*.mp4;*.avi;*.mov;*.webm;*.ts;*.m2ts;*.wmv;*.flv;*.m4v;*.mpg;*.mpeg)|"
 		L"*.mkv;*.mp4;*.avi;*.mov;*.webm;*.ts;*.m2ts;*.wmv;*.flv;*.m4v;*.mpg;*.mpeg||";
@@ -1723,8 +1886,33 @@ void CStreamDlg::OnBnClickedOpenFile()
 		StartLinkScan(L"", path, false, true);
 		return;
 	}
-	if (!IsAllowedVideoOrAudioExt(path)) {
-		AfxMessageBox(L"Only supported video/audio files and .txt link lists (<= 2 MB) are allowed. Archives (.zip, .rar, .7z) and executables are blocked.", MB_ICONWARNING | MB_OK);
+	if (ext == L"zip" || ext == L"rar") {
+		auto archClient = std::make_unique<CStreamClient>();
+		CStringW bridgeUrl;
+		StreamMetadataInfo meta;
+		CStringW archErr;
+		if (!archClient->StartArchiveSession(path, bridgeUrl, meta, archErr)) {
+			AfxMessageBox(archErr.IsEmpty() ? L"No uncompressed stored media track found inside archive." : archErr, MB_ICONWARNING | MB_OK);
+			return;
+		}
+		m_closing.store(true);
+		m_playPending = false;
+		CancelAutoProbe();
+		CancelLinkScan();
+		JoinAutoProbeThread();
+		JoinScanThread();
+		JoinProbeThread();
+		StopWarmClient();
+		RestoreActiveStreamBandwidth();
+		const CStringW title = meta.displayFilename.IsEmpty() ? path : meta.displayFilename;
+		if (m_pMainFrame && ::IsWindow(m_pMainFrame->m_hWnd)) {
+			m_pMainFrame->LaunchNetworkStream(std::move(archClient), bridgeUrl, meta, title);
+		}
+		OnOK();
+		return;
+	}
+	if (ext != L"iso" && !IsAllowedVideoOrAudioExt(path)) {
+		AfxMessageBox(L"Only supported video/audio files, stored archives (.zip/.rar/.iso), and .txt link lists (<= 2 MB) are allowed.", MB_ICONWARNING | MB_OK);
 		return;
 	}
 	m_closing.store(true);
@@ -1965,8 +2153,7 @@ void CStreamDlg::ApplyPeThemePreset(int mode)
 
 void CStreamDlg::OnCbnSelChangeTheme()
 {
-	const int sel = m_themeCombo.GetCurSel();
-	if (sel >= 0 && sel <= 2) {
-		ApplyPeThemePreset(sel);
+	if (!m_bInitializingControls) {
+		MarkSettingsDirty(true);
 	}
 }
