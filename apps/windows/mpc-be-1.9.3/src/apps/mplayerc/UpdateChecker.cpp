@@ -424,10 +424,42 @@ UINT UpdateChecker::RunCheckForUpdateThread(LPVOID pParam)
 			}
 			nType = MB_OK | MB_ICONHAND;
 			break;
-		case UPDATER_NO_NEW_VERSION:
-			text.Format(L"You are running the latest stable version of MPC-PE (Pink Edition) (%s).", kStreamCoreCurrentVersion);
-			nType = MB_OK | MB_ICONINFORMATION;
+		case UPDATER_NO_NEW_VERSION: {
+			if (!m_UpdateAssetUrl.IsEmpty() && !m_UpdateVersionStr.IsEmpty()) {
+				const LPCWSTR sigStatus = m_UpdateSignedVerified
+					? L"Ed25519 signature verified"
+					: L"HTTPS GitHub + SHA-256 checked";
+				const CStringW installDir = GetInstallDirNoSlash();
+				if (m_UpdateVersionStr.CompareNoCase(kStreamCoreCurrentVersion) != 0) {
+					text.Format(
+						L"Your installed build (%s) differs from the latest official GitHub main release (%s).\n\n"
+						L"Verification: %s\n"
+						L"Install folder: %s\n\n"
+						L"Download and install %s directly in-place now?\n"
+						L"The player will close and restart automatically after updating.",
+						kStreamCoreCurrentVersion,
+						m_UpdateVersionStr.GetString(),
+						sigStatus,
+						installDir.GetString(),
+						m_UpdateVersionStr.GetString());
+					nType = MB_YESNO | MB_ICONQUESTION;
+				} else {
+					text.Format(
+						L"You are running the latest stable version of MPC-PE (Pink Edition) (%s).\n\n"
+						L"Verification: %s\n"
+						L"Install folder: %s\n\n"
+						L"Reinstall / repair directly from the official GitHub main release now?",
+						kStreamCoreCurrentVersion,
+						sigStatus,
+						installDir.GetString());
+					nType = MB_YESNO | MB_ICONINFORMATION;
+				}
+			} else {
+				text.Format(L"You are running the latest stable version of MPC-PE (Pink Edition) (%s).", kStreamCoreCurrentVersion);
+				nType = MB_OK | MB_ICONINFORMATION;
+			}
 			break;
+		}
 		case UPDATER_NEW_VERSION_IS_AVAILABLE: {
 			const LPCWSTR sigStatus = m_UpdateSignedVerified
 				? L"Ed25519 signature verified"
@@ -461,7 +493,10 @@ UINT UpdateChecker::RunCheckForUpdateThread(LPVOID pParam)
 		}
 
 		DarkTheme::CDarkMessageBoxHook mbHook;
-		if (updateStatus == UPDATER_NEW_VERSION_IS_AVAILABLE) {
+		const bool offerDirectInstall =
+			(updateStatus == UPDATER_NEW_VERSION_IS_AVAILABLE)
+			|| (updateStatus == UPDATER_NO_NEW_VERSION && !m_UpdateAssetUrl.IsEmpty() && !m_UpdateVersionStr.IsEmpty());
+		if (offerDirectInstall) {
 			if (IDYES == AfxMessageBox(text, nType)) {
 				CStringW dlErr;
 				if (DownloadAndLaunchInstaller(m_UpdateAssetUrl, m_UpdateExpectedSize, m_UpdateExpectedSha256, dlErr)) {

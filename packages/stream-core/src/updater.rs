@@ -289,21 +289,8 @@ pub async fn check_update(
         .strip_prefix('v')
         .or_else(|| tag.strip_prefix('V'))
         .unwrap_or(tag);
-
-    if !is_newer_version(current_version, clean_tag) {
-        return Ok(UpdateCheckResult {
-            current_version: current_version.to_string(),
-            latest_version: Some(clean_tag.to_string()),
-            update_available: false,
-            signed_verified: false,
-            asset_name: None,
-            asset_url: None,
-            expected_size: None,
-            expected_sha256: None,
-            notes: String::new(),
-            message: format!("You are running the latest version ({current_version})."),
-        });
-    }
+    let is_newer = is_newer_version(current_version, clean_tag);
+    let is_same = current_version.trim().eq_ignore_ascii_case(clean_tag);
 
     let assets = val
         .get("assets")
@@ -409,10 +396,20 @@ pub async fn check_update(
         if manifest.version != clean_tag {
             return Err("manifest version does not match release tag".to_string());
         }
+        let message = if is_newer {
+            format!("Signed update {} is available.", manifest.version)
+        } else if is_same {
+            format!("You are running the latest stable version ({current_version}).")
+        } else {
+            format!(
+                "Installed build ({current_version}) differs from latest stable release ({}).",
+                manifest.version
+            )
+        };
         return Ok(UpdateCheckResult {
             current_version: current_version.to_string(),
             latest_version: Some(manifest.version.clone()),
-            update_available: true,
+            update_available: is_newer,
             signed_verified: true,
             asset_name: Some(manifest.asset_name),
             asset_url: Some(manifest.asset_url),
@@ -423,7 +420,7 @@ pub async fn check_update(
             } else {
                 manifest.notes_markdown
             },
-            message: format!("Signed update {} is available.", manifest.version),
+            message,
         });
     }
 
@@ -437,17 +434,26 @@ pub async fn check_update(
         return Err("Installer download URL is outside trusted GitHub hosts".to_string());
     }
 
+    let message = if is_newer {
+        format!("Update {clean_tag} is available from main releases.")
+    } else if is_same {
+        format!("You are running the latest version ({current_version}).")
+    } else {
+        format!(
+            "Installed build ({current_version}) differs from latest stable release ({clean_tag})."
+        )
+    };
     Ok(UpdateCheckResult {
         current_version: current_version.to_string(),
         latest_version: Some(clean_tag.to_string()),
-        update_available: true,
+        update_available: is_newer,
         signed_verified: false,
         asset_name: installer_name.or_else(|| Some(INSTALLER_ASSET_NAME.to_string())),
         asset_url: Some(dl_url.as_str().to_string()),
         expected_size: installer_size,
         expected_sha256: installer_sha256,
         notes: notes_fallback,
-        message: format!("Update {clean_tag} is available from main releases."),
+        message,
     })
 }
 

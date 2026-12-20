@@ -111,6 +111,27 @@ pub fn get_self_exe_path() -> PathBuf {
 }
 
 pub fn compute_default_dir() -> PathBuf {
+    let candidates = [
+        read_reg_sz(HKEY_CURRENT_USER, "Software\\MPC-PE", Some("InstallDir")),
+        read_reg_sz(
+            HKEY_CURRENT_USER,
+            "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\MPC-PE Pink Edition",
+            Some("InstallLocation"),
+        ),
+    ];
+    for raw in candidates.into_iter().flatten() {
+        let trimmed = raw.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        let p = PathBuf::from(trimmed);
+        if p.is_dir()
+            && (p.join("mpc-pe64.exe").is_file() || p.join("mpc-be64.exe").is_file())
+            && validate_target_dir(&p).is_ok()
+        {
+            return p;
+        }
+    }
     let exe = get_self_exe_path();
     exe.parent()
         .unwrap_or_else(|| Path::new("C:\\"))
@@ -1039,6 +1060,12 @@ fn register_uninstall_entry(target_dir: &Path) {
     );
     set_reg_sz(
         HKEY_CURRENT_USER,
+        "Software\\MPC-PE",
+        Some("InstallDir"),
+        &target_dir.to_string_lossy(),
+    );
+    set_reg_sz(
+        HKEY_CURRENT_USER,
         key,
         Some("DisplayIcon"),
         &target_dir.join("mpc-pe64.exe").to_string_lossy(),
@@ -1245,6 +1272,15 @@ fn extract_tar_xz_payload(target_dir: &Path, notify_hwnd: HWND) -> Result<(), St
 pub fn execute_install_pipeline(opts: &InstallOptions, notify_hwnd: HWND) -> Result<(), String> {
     post_status(notify_hwnd, 5, "Preparing compressed payload...");
     extract_tar_xz_payload(&opts.target_dir, notify_hwnd)?;
+
+    if !opts.silent || opts.add_to_path {
+        set_reg_sz(
+            HKEY_CURRENT_USER,
+            "Software\\MPC-PE",
+            Some("InstallDir"),
+            &opts.target_dir.to_string_lossy(),
+        );
+    }
 
     if opts.add_to_path {
         post_status(
