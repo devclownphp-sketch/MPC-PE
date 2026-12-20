@@ -47,12 +47,12 @@
 - Guarded arrow-key and keyframe seeks against jumping to EOF or accidentally triggering end-of-movie (`EC_COMPLETE`) on sparse-cue MKV streams, and synchronized `Options (O) → MPC-PE` with `Miscellaneous` and `Interface` tabs so settings never overwrite each other.
 - Made live theme switching (`Black Classic`, `White Classic`, `Pink Black`, `Pink White`) strictly chrome-only with diff-based `Options (O)` Apply — eliminating video surface resets, subtitle flushes, and stream interruptions during active playback.
 - Cached `pe_ffi.dll` Audio DSP function pointers and dirty-flagged filter parameter updates inside `AudioSwitcher`, eliminating per-buffer `GetProcAddress` and biquad recomputation overhead.
-- Hardened `pe-installer-win` in-place auto-updates with locked-DLL safe staging (`MPCBEShellExt64.dll` / `pe_ffi.dll` / `MpcVideoRenderer64.ax`) and a strict guard refusing source repository directories (`.git` + `Cargo.toml`) so updates only ever touch the installed app folder.
+- Hardened `pe-installer-win` in-place auto-updates with locked-DLL safe staging (`MPCBEShellExt64.dll` / `pe_ffi.dll` / `MpcVideoRenderer64.ax`), automatic detection of existing installed `MPC-PE` app folders on direct setup launch, a strict guard refusing source repository directories (`.git` + `Cargo.toml`), and universal Ed25519-verified in-place update/sync/reinstall support for older, mismatched/dev, and current builds directly from GitHub `main`.
 
 **Verified Release Checksums (`1.9.3.1.2`)**
-- `MPC-PE-Portable-Setup.exe` (`38,398,464` B): `40F4CEA34D45B008BBA0ECDFCFDC874242C8B867C437877837A8F9F4DB8555EF`
-- `mpc-pe64.exe` (`34,880,512` B): `C36A71E23CAC8ED90B8A2AB11B5170E8BBF7F64128AA66C4283A260A53FD599E`
-- `stream-core.exe` (`2,481,664` B): `2FBD28B6BB942FE52C3DD5FC4A6FC0A4C3E7E2B3C4971A07004A0E466D0E7B3A`
+- `MPC-PE-Portable-Setup.exe` (`38,392,320` B): `8B72579D5BF7234BE59F46C3DD1E0BD9A3D02FEB55C001A8A2DF8C740A52094A`
+- `mpc-pe64.exe` (`34,882,048` B): `CDAED7751588D983355437B6BE8FDEC0B6B7120BCBEACF86CD461037CC0F88D5`
+- `stream-core.exe` (`2,481,664` B): `1C8F817A6308820F5A020091D6E87CB31BA1D20A6C21583CE2831AF08C007FDE`
 - `pe_ffi.dll` (`836,608` B): `BBDB2B07B56D47F6BD39B47A20B33D1005F0283C86B9F30091F5082FC1440181`
 - `MpcVideoRenderer64.ax` (`1,128,960` B, `0.11.1.2636`): `7D93EE392053F956EDACC5EC00E6A58B8424F9EA19B6F883A1CFED683AC8AA04`
 - `yt-dlp.exe` (`23,676,803` B, `2026.12.12`): `4ECF269CF8D492DF9A1E5C8B52658A2B531BB18CB7739045229707FA3D8C76B6`

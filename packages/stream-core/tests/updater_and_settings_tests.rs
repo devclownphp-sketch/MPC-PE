@@ -187,6 +187,45 @@ async fn signed_ed25519_update_verifies_and_rejects_tampering() {
     .await;
     assert!(check_unsigned_err.is_err());
 
+    let same_ver_addr = spawn_update_server(
+        real_bytes.clone(),
+        real_sig.clone(),
+        installer_bytes.clone(),
+        "1.9.3.1.5".to_string(),
+    )
+    .await;
+    let mut fixed_manifest = real_manifest.clone();
+    fixed_manifest.asset_url = format!(
+        "http://127.0.0.1:{}/{INSTALLER_ASSET_NAME}",
+        same_ver_addr.port()
+    );
+    let fixed_bytes = serde_json::to_vec(&fixed_manifest).unwrap();
+    let fixed_sig = hex_encode(kp.sign(&fixed_bytes).as_ref());
+    let sync_addr = spawn_update_server(
+        fixed_bytes,
+        fixed_sig,
+        installer_bytes.clone(),
+        "1.9.3.1.5".to_string(),
+    )
+    .await;
+
+    let ahead_check = check_update(
+        "1.9.3.2.4",
+        Some(&format!("http://127.0.0.1:{}/latest", sync_addr.port())),
+        Some(&pub_hex),
+        true,
+    )
+    .await
+    .expect("ahead dev build should still get signed manifest for sync");
+    assert!(!ahead_check.update_available);
+    assert!(ahead_check.signed_verified);
+    assert_eq!(ahead_check.latest_version.as_deref(), Some("1.9.3.1.5"));
+    assert!(ahead_check.asset_url.is_some());
+    assert_eq!(
+        ahead_check.expected_sha256.as_deref(),
+        Some(installer_sha.as_str())
+    );
+
     let tmp_dir = std::env::temp_dir().join("mpcbe_sc_upd_test");
     let _ = std::fs::create_dir_all(&tmp_dir);
     let dest = tmp_dir.join("upd.exe");
