@@ -111,3 +111,18 @@ fn real_win32_shm_handles_partial_slab_fills_across_multi_chunk_reads() {
     drop(client);
     srv_thread.join().unwrap();
 }
+
+#[cfg(windows)]
+#[test]
+fn stop_signal_is_safe_after_server_already_dropped() {
+    use pe_shm_bridge::DEFAULT_SHM_SLAB_BYTES;
+    use pe_shm_win::WinShmServer;
+
+    let token = format!("{:032x}", std::process::id() as u128 + 0x5555_6666_7777);
+    let server = WinShmServer::create(&token, 4 * 1024 * 1024, DEFAULT_SHM_SLAB_BYTES, true)
+        .expect("create server");
+    let stop_sig = server.stop_handle();
+    drop(server);
+    stop_sig.signal_stop();
+    stop_sig.signal_stop();
+}

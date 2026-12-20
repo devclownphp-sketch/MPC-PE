@@ -4,6 +4,7 @@ mod win_impl {
     use std::os::windows::ffi::OsStrExt;
     use std::ptr;
     use std::sync::atomic::{AtomicU32, Ordering};
+    use std::sync::{Arc, Mutex};
 
     use pe_shm_bridge::{
         OFF_FLAGS, OFF_REQ_LEN, OFF_REQ_OFFSET, OFF_REQ_SEQ, OFF_RESP_LEN, OFF_RESP_SEQ,
@@ -28,6 +29,15 @@ mod win_impl {
         OsStr::new(s).encode_wide().chain(Some(0)).collect()
     }
 
+    struct StopTarget {
+        stop_event: HANDLE,
+        ack_event: HANDLE,
+        view: *mut u8,
+        alive: bool,
+    }
+
+    unsafe impl Send for StopTarget {}
+
     pub struct WinShmServer {
         names: ShmChannelNames,
         mapping: HANDLE,
@@ -38,6 +48,7 @@ mod win_impl {
         req_event: HANDLE,
         ack_event: HANDLE,
         stop_event: HANDLE,
+        stop_target: Arc<Mutex<StopTarget>>,
     }
 
     unsafe impl Send for WinShmServer {}
@@ -109,6 +120,13 @@ mod win_impl {
             let hdr_slice = unsafe { std::slice::from_raw_parts_mut(view, SHM_HEADER_BYTES) };
             hdr.encode_into(hdr_slice)?;
 
+            let stop_target = Arc::new(Mutex::new(StopTarget {
+                stop_event,
+                ack_event,
+                view,
+                alive: true,
+            }));
+
             Ok(Self {
                 names,
                 mapping,
@@ -119,6 +137,7 @@ mod win_impl {
                 req_event,
                 ack_event,
                 stop_event,
+                stop_target,
             })
         }
 
@@ -128,9 +147,7 @@ mod win_impl {
 
         pub fn stop_handle(&self) -> WinShmStopSignal {
             WinShmStopSignal {
-                stop_event: self.stop_event,
-                ack_event: self.ack_event,
-                view: self.view,
+                target: Arc::clone(&self.stop_target),
             }
         }
 
@@ -243,6 +260,9 @@ mod win_impl {
     impl Drop for WinShmServer {
         fn drop(&mut self) {
             self.mark_closed();
+            let stop_target = Arc::clone(&self.stop_target);
+            let mut guard = stop_target.lock().unwrap_or_else(|e| e.into_inner());
+            guard.alive = false;
             let _ = self.total_bytes;
             unsafe {
                 UnmapViewOfFile(MEMORY_MAPPED_VIEW_ADDRESS {
@@ -253,27 +273,27 @@ mod win_impl {
                 CloseHandle(self.stop_event);
                 CloseHandle(self.mapping);
             }
+            drop(guard);
         }
     }
 
-    #[derive(Clone, Copy)]
+    #[derive(Clone)]
     pub struct WinShmStopSignal {
-        stop_event: HANDLE,
-        ack_event: HANDLE,
-        view: *mut u8,
+        target: Arc<Mutex<StopTarget>>,
     }
-
-    unsafe impl Send for WinShmStopSignal {}
-    unsafe impl Sync for WinShmStopSignal {}
 
     impl WinShmStopSignal {
         pub fn signal_stop(&self) {
+            let guard = self.target.lock().unwrap_or_else(|e| e.into_inner());
+            if !guard.alive {
+                return;
+            }
             unsafe {
-                let flags_ptr = self.view.add(OFF_FLAGS) as *const AtomicU32;
+                let flags_ptr = guard.view.add(OFF_FLAGS) as *const AtomicU32;
                 let cur = (*flags_ptr).load(Ordering::Acquire);
                 (*flags_ptr).store(cur | SHM_FLAG_CLOSED, Ordering::Release);
-                SetEvent(self.stop_event);
-                SetEvent(self.ack_event);
+                SetEvent(guard.stop_event);
+                SetEvent(guard.ack_event);
             }
         }
     }

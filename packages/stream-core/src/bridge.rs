@@ -212,7 +212,7 @@ impl LocalBridge {
             let shm_session = state.session.clone();
             let shm_shutdown = state.shutdown_tx.subscribe();
             let t_handle = std::thread::spawn(move || {
-                let mut active_epoch = shm_session.begin_playback_epoch();
+                let mut active_epoch: u64 = 0;
                 let mut last_end: u64 = 0;
                 loop {
                     if *shm_shutdown.borrow() || shm_session.is_cancelled() {
@@ -223,43 +223,68 @@ impl LocalBridge {
                             return Err(pe_shm_bridge::ShmError::Closed);
                         }
                         let is_meta = shm_session.is_metadata_head_or_tail_offset(req_off);
-                        let role = if is_meta {
-                            ReadRole::Probe
-                        } else {
-                            let is_seq = req_off >= last_end
-                                && req_off <= last_end.saturating_add(8 * 1024 * 1024);
-                            if !is_seq && last_end > 0 {
-                                active_epoch = shm_session.begin_playback_epoch();
+                        let is_seq = last_end > 0
+                            && req_off >= last_end
+                            && req_off <= last_end.saturating_add(8 * 1024 * 1024);
+                        for attempt in 0..3u8 {
+                            if *shm_shutdown.borrow() || shm_session.is_cancelled() {
+                                return Err(pe_shm_bridge::ShmError::Closed);
                             }
-                            ReadRole::Playback {
-                                epoch: active_epoch,
-                            }
-                        };
-                        let read_len = if shm_session.is_range_cached(req_off, dst.len() as u64) {
-                            dst.len()
-                        } else {
-                            dst.len().min(512 * 1024)
-                        };
-                        let mut cancel_watch = shm_shutdown.clone();
-                        let read_res = rt_handle.block_on(async {
-                            tokio::select! {
-                                biased;
-                                _ = cancel_watch.changed() => Err(StreamError::Cancelled),
-                                r = shm_session.read_range_with_role(req_off, read_len as u64, role) => r,
-                            }
-                        });
-                        match read_res {
-                            Ok(bytes) => {
-                                let n = bytes.len().min(dst.len());
-                                dst[..n].copy_from_slice(&bytes[..n]);
-                                if !is_meta {
-                                    last_end = req_off.saturating_add(n as u64);
+                            let role = if is_meta || attempt == 2 {
+                                ReadRole::Probe
+                            } else {
+                                if active_epoch == 0
+                                    || !is_seq
+                                    || !shm_session.is_playback_epoch_current(active_epoch)
+                                {
+                                    active_epoch = shm_session.begin_playback_epoch();
                                 }
-                                Ok(n)
+                                ReadRole::Playback {
+                                    epoch: active_epoch,
+                                }
+                            };
+                            let read_len = if shm_session.is_range_cached(req_off, dst.len() as u64)
+                            {
+                                dst.len()
+                            } else {
+                                dst.len().min(512 * 1024)
+                            };
+                            let mut cancel_watch = shm_shutdown.clone();
+                            let read_res = rt_handle.block_on(async {
+                                tokio::select! {
+                                    biased;
+                                    _ = cancel_watch.wait_for(|&v| v) => Err(StreamError::Cancelled),
+                                    r = shm_session.read_range_with_role(req_off, read_len as u64, role) => r,
+                                }
+                            });
+                            match read_res {
+                                Ok(bytes) => {
+                                    let n = bytes.len().min(dst.len());
+                                    dst[..n].copy_from_slice(&bytes[..n]);
+                                    if !is_meta {
+                                        last_end = req_off.saturating_add(n as u64);
+                                    }
+                                    return Ok(n);
+                                }
+                                Err(StreamError::Cancelled) => {
+                                    if *shm_shutdown.borrow() || shm_session.is_cancelled() {
+                                        return Err(pe_shm_bridge::ShmError::Closed);
+                                    }
+                                    active_epoch = shm_session.begin_playback_epoch();
+                                    continue;
+                                }
+                                Err(e) => {
+                                    log_action(
+                                        "shm",
+                                        &format!(
+                                            "read error off={req_off} len={read_len}: {e}"
+                                        ),
+                                    );
+                                    return Err(pe_shm_bridge::ShmError::OutOfBounds);
+                                }
                             }
-                            Err(StreamError::Cancelled) => Err(pe_shm_bridge::ShmError::Closed),
-                            Err(_) => Err(pe_shm_bridge::ShmError::OutOfBounds),
                         }
+                        Err(pe_shm_bridge::ShmError::OutOfBounds)
                     });
                     if matches!(res, Err(pe_shm_bridge::ShmError::Closed)) {
                         break;

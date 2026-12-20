@@ -234,15 +234,7 @@ HRESULT CAsyncFileReader::ShmSyncRead(LONGLONG llPosition, LONG lLength, BYTE* p
 				return E_FAIL;
 			}
 			const DWORD stepMs = static_cast<DWORD>(std::min<ULONGLONG>(deadline - now, 25ULL));
-			if (m_hBreakEvent) {
-				HANDLE settleHandles[2] = { m_hShmAckEvent, m_hBreakEvent };
-				const DWORD w = ::WaitForMultipleObjects(2, settleHandles, FALSE, stepMs);
-				if (w == WAIT_OBJECT_0 + 1) {
-					return E_ABORT;
-				}
-			} else {
-				::WaitForSingleObject(m_hShmAckEvent, stepMs);
-			}
+			::WaitForSingleObject(m_hShmAckEvent, stepMs);
 		}
 
 		m_dwShmNextSeq = settleReq + 1U;
@@ -270,16 +262,7 @@ HRESULT CAsyncFileReader::ShmSyncRead(LONGLONG llPosition, LONG lLength, BYTE* p
 				return E_FAIL;
 			}
 			const DWORD stepMs = static_cast<DWORD>(std::min<ULONGLONG>(deadline - now, 50ULL));
-			DWORD waitRes = WAIT_FAILED;
-			if (m_hBreakEvent) {
-				HANDLE waitHandles[2] = { m_hShmAckEvent, m_hBreakEvent };
-				waitRes = ::WaitForMultipleObjects(2, waitHandles, FALSE, stepMs);
-				if (waitRes == WAIT_OBJECT_0 + 1) {
-					return E_ABORT;
-				}
-			} else {
-				waitRes = ::WaitForSingleObject(m_hShmAckEvent, stepMs);
-			}
+			const DWORD waitRes = ::WaitForSingleObject(m_hShmAckEvent, stepMs);
 			if (waitRes != WAIT_OBJECT_0 && waitRes != WAIT_TIMEOUT) {
 				return E_FAIL;
 			}

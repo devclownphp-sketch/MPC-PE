@@ -240,3 +240,132 @@ fn sustained_chunk_soak_keeps_bounded_cache_strict() {
         );
     }
 }
+
+#[cfg(windows)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn shm_reads_survive_http_probe_epoch_bumps_and_repeated_seeks() {
+    let total_len: usize = 24 * 1024 * 1024;
+    let payload: Vec<u8> = (0..total_len)
+        .map(|i| ((i.wrapping_mul(31) ^ (i >> 8)) & 0xFF) as u8)
+        .collect();
+    let payload_arc = Arc::new(payload);
+
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let serve_data = Arc::clone(&payload_arc);
+    let server_task = tokio::spawn(async move {
+        loop {
+            let Ok((tcp, _)) = listener.accept().await else {
+                break;
+            };
+            let data = Arc::clone(&serve_data);
+            tokio::spawn(async move {
+                let io = TokioIo::new(tcp);
+                let svc = service_fn(move |req: Request<Incoming>| {
+                    let data = Arc::clone(&data);
+                    async move {
+                        let total = data.len() as u64;
+                        if *req.method() == Method::HEAD {
+                            return Ok::<_, std::convert::Infallible>(
+                                Response::builder()
+                                    .status(StatusCode::OK)
+                                    .header("Content-Length", total.to_string())
+                                    .header("Accept-Ranges", "bytes")
+                                    .body(Full::new(Bytes::new()))
+                                    .unwrap(),
+                            );
+                        }
+                        if let Some(rh) = req
+                            .headers()
+                            .get(http::header::RANGE)
+                            .and_then(|v| v.to_str().ok())
+                            && let Some(spec) = rh.strip_prefix("bytes=")
+                        {
+                            let mut parts = spec.splitn(2, '-');
+                            let s: u64 = parts.next().unwrap_or("0").parse().unwrap_or(0);
+                            let e: u64 = parts
+                                .next()
+                                .filter(|x| !x.is_empty())
+                                .and_then(|x| x.parse().ok())
+                                .unwrap_or(total - 1)
+                                .min(total - 1);
+                            let slice = Bytes::copy_from_slice(&data[s as usize..=e as usize]);
+                            return Ok(Response::builder()
+                                .status(StatusCode::PARTIAL_CONTENT)
+                                .header("Accept-Ranges", "bytes")
+                                .header("Content-Range", format!("bytes {s}-{e}/{total}"))
+                                .header("Content-Length", slice.len().to_string())
+                                .body(Full::new(slice))
+                                .unwrap());
+                        }
+                        let full = Bytes::copy_from_slice(&data[..]);
+                        Ok(Response::builder()
+                            .status(StatusCode::OK)
+                            .header("Accept-Ranges", "bytes")
+                            .header("Content-Length", total.to_string())
+                            .body(Full::new(full))
+                            .unwrap())
+                    }
+                });
+                let _ = hyper::server::conn::http1::Builder::new()
+                    .serve_connection(io, svc)
+                    .await;
+            });
+        }
+    });
+
+    let url = format!("http://{addr}/movie.mkv");
+    let mut cfg = SessionConfig::new(&url);
+    cfg.policy = UrlPolicy {
+        allow_local_targets: true,
+        ..UrlPolicy::default()
+    };
+    cfg.chunk_size = 256 * 1024;
+    cfg.max_buffer_bytes = 16 * 1024 * 1024;
+
+    let session = StreamSession::open(cfg).await.expect("open session");
+    let bridge = stream_core::bridge::LocalBridge::start(session.clone(), "movie.mkv")
+        .await
+        .expect("start bridge");
+
+    for _ in 0..5 {
+        let _ = session.begin_playback_epoch();
+    }
+
+    let bridge_url = bridge.bridge_url();
+    let token_start = bridge_url.find("/s/").unwrap() + 3;
+    let token_end = bridge_url[token_start..].find('/').unwrap() + token_start;
+    let stream_token = bridge_url[token_start..token_end].to_string();
+
+    let verify_data = Arc::clone(&payload_arc);
+    let shm_res = tokio::task::spawn_blocking(move || {
+        let mut client = pe_shm_win::WinShmClient::open(&stream_token).expect("open WinShmClient");
+        let offsets: [u64; 8] = [
+            0,
+            2 * 1024 * 1024,
+            9 * 1024 * 1024,
+            11 * 1024 * 1024,
+            15 * 1024 * 1024,
+            19 * 1024 * 1024,
+            4 * 1024 * 1024,
+            22 * 1024 * 1024,
+        ];
+        let mut buf = vec![0u8; 64 * 1024];
+        for off in offsets {
+            let (n, _hit) = client
+                .read_at(off, &mut buf, 10_000)
+                .expect("SHM read must succeed after HTTP epoch bumps and seeks");
+            assert_eq!(n, buf.len());
+            assert_eq!(
+                &buf[..],
+                &verify_data[off as usize..(off as usize + n)],
+                "SHM payload mismatch at offset {off}"
+            );
+        }
+    })
+    .await;
+
+    bridge.shutdown().await;
+    server_task.abort();
+    shm_res.expect("SHM test thread panicked");
+}

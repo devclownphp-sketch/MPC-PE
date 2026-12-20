@@ -1002,8 +1002,9 @@ async fn main() {
         }
     }
 
-    bridge.shutdown().await;
+    let _ = tokio::time::timeout(std::time::Duration::from_millis(400), bridge.shutdown()).await;
     log_action("main", "mpc-pe core exited cleanly");
+    std::process::exit(0);
 }
 
 fn spawn_stdin_eof_watcher() -> tokio::sync::oneshot::Receiver<()> {
