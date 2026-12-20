@@ -221,34 +221,70 @@ HRESULT CAsyncFileReader::ShmSyncRead(LONGLONG llPosition, LONG lLength, BYTE* p
 	while (copied < reqTotal) {
 		const ULONGLONG chunkOff = reqPos + copied;
 		const DWORD chunkLen = static_cast<DWORD>(std::min<ULONGLONG>(reqTotal - copied, m_dwShmSlabCap));
-		++m_dwShmNextSeq;
+		const ULONGLONG deadline = ::GetTickCount64() + 30000ULL;
+
+		DWORD settleReq = static_cast<DWORD>(::InterlockedCompareExchange(reinterpret_cast<volatile LONG*>(m_pShmView + 28), 0, 0));
+		while (static_cast<DWORD>(::InterlockedCompareExchange(reinterpret_cast<volatile LONG*>(m_pShmView + 32), 0, 0)) != settleReq) {
+			const LONG curFlags = ::InterlockedCompareExchange(reinterpret_cast<volatile LONG*>(m_pShmView + 12), 0, 0);
+			if ((curFlags & 2) != 0 || (curFlags & 1) == 0) {
+				return E_FAIL;
+			}
+			const ULONGLONG now = ::GetTickCount64();
+			if (now >= deadline) {
+				return E_FAIL;
+			}
+			const DWORD stepMs = static_cast<DWORD>(std::min<ULONGLONG>(deadline - now, 25ULL));
+			if (m_hBreakEvent) {
+				HANDLE settleHandles[2] = { m_hShmAckEvent, m_hBreakEvent };
+				const DWORD w = ::WaitForMultipleObjects(2, settleHandles, FALSE, stepMs);
+				if (w == WAIT_OBJECT_0 + 1) {
+					return E_ABORT;
+				}
+			} else {
+				::WaitForSingleObject(m_hShmAckEvent, stepMs);
+			}
+		}
+
+		m_dwShmNextSeq = settleReq + 1U;
 		if (m_dwShmNextSeq == 0) {
 			m_dwShmNextSeq = 1;
 		}
+		::ResetEvent(m_hShmAckEvent);
 		memcpy(m_pShmView + 40, &chunkOff, 8);
 		memcpy(m_pShmView + 48, &chunkLen, 4);
 		MemoryBarrier();
 		::InterlockedExchange(reinterpret_cast<volatile LONG*>(m_pShmView + 28), static_cast<LONG>(m_dwShmNextSeq));
 		::SetEvent(m_hShmReqEvent);
 
-		DWORD waitRes = WAIT_FAILED;
-		if (m_hBreakEvent) {
-			HANDLE waitHandles[2] = { m_hShmAckEvent, m_hBreakEvent };
-			waitRes = ::WaitForMultipleObjects(2, waitHandles, FALSE, 15000);
-			if (waitRes == WAIT_OBJECT_0 + 1) {
-				return E_ABORT;
+		for (;;) {
+			const LONG curFlags = ::InterlockedCompareExchange(reinterpret_cast<volatile LONG*>(m_pShmView + 12), 0, 0);
+			if ((curFlags & 2) != 0 || (curFlags & 1) == 0) {
+				return E_FAIL;
 			}
-		} else {
-			waitRes = ::WaitForSingleObject(m_hShmAckEvent, 15000);
-		}
-		if (waitRes != WAIT_OBJECT_0) {
-			return E_FAIL;
+			const DWORD gotSeq = static_cast<DWORD>(::InterlockedCompareExchange(reinterpret_cast<volatile LONG*>(m_pShmView + 32), 0, 0));
+			if (gotSeq == m_dwShmNextSeq) {
+				break;
+			}
+			const ULONGLONG now = ::GetTickCount64();
+			if (now >= deadline) {
+				return E_FAIL;
+			}
+			const DWORD stepMs = static_cast<DWORD>(std::min<ULONGLONG>(deadline - now, 50ULL));
+			DWORD waitRes = WAIT_FAILED;
+			if (m_hBreakEvent) {
+				HANDLE waitHandles[2] = { m_hShmAckEvent, m_hBreakEvent };
+				waitRes = ::WaitForMultipleObjects(2, waitHandles, FALSE, stepMs);
+				if (waitRes == WAIT_OBJECT_0 + 1) {
+					return E_ABORT;
+				}
+			} else {
+				waitRes = ::WaitForSingleObject(m_hShmAckEvent, stepMs);
+			}
+			if (waitRes != WAIT_OBJECT_0 && waitRes != WAIT_TIMEOUT) {
+				return E_FAIL;
+			}
 		}
 
-		const DWORD gotSeq = static_cast<DWORD>(::InterlockedCompareExchange(reinterpret_cast<volatile LONG*>(m_pShmView + 32), 0, 0));
-		if (gotSeq != m_dwShmNextSeq) {
-			return E_FAIL;
-		}
 		DWORD respStatus = 0;
 		DWORD respLen = 0;
 		memcpy(&respStatus, m_pShmView + 36, 4);
@@ -258,11 +294,11 @@ HRESULT CAsyncFileReader::ShmSyncRead(LONGLONG llPosition, LONG lLength, BYTE* p
 		}
 		const DWORD safeResp = std::min<DWORD>(respLen, m_dwShmSlabCap);
 		const DWORD take = std::min<DWORD>(safeResp, chunkLen);
-		memcpy(pBuffer + copied, m_pShmView + 4096, take);
-		copied += take;
-		if (take < chunkLen) {
+		if (take == 0) {
 			return E_FAIL;
 		}
+		memcpy(pBuffer + copied, m_pShmView + 4096, take);
+		copied += take;
 	}
 	m_pos = llPosition + lLength;
 	return S_OK;

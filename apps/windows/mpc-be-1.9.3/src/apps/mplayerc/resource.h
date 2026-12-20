@@ -375,6 +375,16 @@
 #define ID_ADDTOPLAYLISTROMCLIPBOARD    1210
 #define ID_MOVEWINDOWBYVIDEO_ONOFF      1211
 #define ID_PLAYLIST_OPENFOLDER          1212
+#define ID_PE_COMMAND_PALETTE           1215
+#define ID_PE_TOOL_CLIP_AB              1216
+#define ID_PE_TOOL_SUB_SDH              1217
+#define ID_PE_TOOL_SUB_25_23976         1218
+#define ID_PE_TOOL_SUB_23976_25         1219
+#define ID_PE_TOOL_SORT_SERIES          1220
+#define ID_PE_TOOL_IMPORT_PLAYLIST      1221
+#define ID_PE_TOOL_GPU_REPORT           1222
+#define ID_PE_TOOL_WATCH_LATER          1223
+#define ID_PE_TOOL_OPTIONS              1224
 //
 #define ID_SUBMENU_OPENDISC             1900
 #define ID_SUBMENU_RECENTFILES          1901

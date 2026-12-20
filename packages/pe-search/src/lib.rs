@@ -716,10 +716,10 @@ const DEFAULT_OPTIONS_CATALOG: &[SettingEntry] = &[
     SettingEntry {
         id: "pe.command_palette",
         page_id: 100,
-        page_name: "Ctrl+O Stream & Pink Edition",
-        title: "Command Palette (Ctrl+K)",
-        description: "Open instant fuzzy search across every Options page, stream control, and Pink Edition setting.",
-        keywords: "command palette ctrl+k search find jump settings options quick launcher fuzzy action",
+        page_name: "Open/Stream",
+        title: "Command Palette (Ctrl+K) & MPC-PE Tools Menu",
+        description: "Fuzzy launcher and MPC-PE menu for A-B lossless clips, SDH subtitle cleaner, FPS resync, GPU probe, and natural playlist sort.",
+        keywords: "command palette ctrl+k tools menu clip sdh subtitle resync playlist sort gpu probe search",
         control_id: 0,
     },
     SettingEntry {

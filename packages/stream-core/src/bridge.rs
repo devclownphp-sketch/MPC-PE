@@ -218,7 +218,10 @@ impl LocalBridge {
                     if *shm_shutdown.borrow() || shm_session.is_cancelled() {
                         break;
                     }
-                    let res = server.serve_next(100, |req_off, dst| {
+                    let res = server.serve_next(50, |req_off, dst| {
+                        if *shm_shutdown.borrow() || shm_session.is_cancelled() {
+                            return Err(pe_shm_bridge::ShmError::Closed);
+                        }
                         let is_meta = shm_session.is_metadata_head_or_tail_offset(req_off);
                         let role = if is_meta {
                             ReadRole::Probe
@@ -232,11 +235,20 @@ impl LocalBridge {
                                 epoch: active_epoch,
                             }
                         };
-                        match rt_handle.block_on(shm_session.read_range_with_role(
-                            req_off,
-                            dst.len() as u64,
-                            role,
-                        )) {
+                        let read_len = if shm_session.is_range_cached(req_off, dst.len() as u64) {
+                            dst.len()
+                        } else {
+                            dst.len().min(512 * 1024)
+                        };
+                        let mut cancel_watch = shm_shutdown.clone();
+                        let read_res = rt_handle.block_on(async {
+                            tokio::select! {
+                                biased;
+                                _ = cancel_watch.changed() => Err(StreamError::Cancelled),
+                                r = shm_session.read_range_with_role(req_off, read_len as u64, role) => r,
+                            }
+                        });
+                        match read_res {
                             Ok(bytes) => {
                                 let n = bytes.len().min(dst.len());
                                 dst[..n].copy_from_slice(&bytes[..n]);
@@ -314,7 +326,10 @@ impl LocalBridge {
                 sig.signal_stop();
             }
             if let Some(th) = self.shm_thread.take() {
-                let _ = th.join();
+                let _ = tokio::task::spawn_blocking(move || {
+                    let _ = th.join();
+                })
+                .await;
             }
         }
         if let Some(handle) = self.join_handle.take() {

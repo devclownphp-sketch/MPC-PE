@@ -162,16 +162,24 @@ CAudioSwitcherFilter::~CAudioSwitcherFilter()
 
 void CAudioSwitcherFilter::ReleasePeAudioDsp()
 {
-	if (m_pPeDsp && m_hPeFfi) {
+	if (m_pPeDsp && m_fnPeDspFree) {
 		using PeDspFreeFn = void(__cdecl*)(void*);
-		auto fnFree = reinterpret_cast<PeDspFreeFn>(::GetProcAddress(m_hPeFfi, "pe_audio_dsp_free"));
-		if (fnFree) {
-			fnFree(m_pPeDsp);
-		}
+		reinterpret_cast<PeDspFreeFn>(m_fnPeDspFree)(m_pPeDsp);
 	}
 	m_pPeDsp = nullptr;
 	m_uPeDspRate = 0;
 	m_uPeDspCh = 0;
+	m_bPeDspParamsDirty = true;
+	m_fnPeDspNew = nullptr;
+	m_fnPeDspFree = nullptr;
+	m_fnPeDspReset = nullptr;
+	m_fnPeDspEq = nullptr;
+	m_fnPeDspNight = nullptr;
+	m_fnPeDspLoud = nullptr;
+	m_fnPeDspPitch = nullptr;
+	m_fnPeDspRg = nullptr;
+	m_fnPeDspClock = nullptr;
+	m_fnPeDspProc = nullptr;
 	if (m_hPeFfi) {
 		::FreeLibrary(m_hPeFfi);
 		m_hPeFfi = nullptr;
@@ -187,12 +195,9 @@ bool CAudioSwitcherFilter::IsPeDspActive() const
 
 void CAudioSwitcherFilter::ResetPeAudioDsp()
 {
-	if (m_pPeDsp && m_hPeFfi) {
+	if (m_pPeDsp && m_fnPeDspReset) {
 		using PeDspResetFn = void(__cdecl*)(void*);
-		auto fnReset = reinterpret_cast<PeDspResetFn>(::GetProcAddress(m_hPeFfi, "pe_audio_dsp_reset"));
-		if (fnReset) {
-			fnReset(m_pPeDsp);
-		}
+		reinterpret_cast<PeDspResetFn>(m_fnPeDspReset)(m_pPeDsp);
 	}
 }
 
@@ -208,57 +213,61 @@ void CAudioSwitcherFilter::EnsurePeAudioDsp(unsigned sampleRate, unsigned channe
 				dir = dir.Left(slash + 1);
 			}
 			m_hPeFfi = ::LoadLibraryExW(dir + L"pe_ffi.dll", nullptr, LOAD_WITH_ALTERED_SEARCH_PATH);
+			if (m_hPeFfi) {
+				m_fnPeDspNew = reinterpret_cast<void*>(::GetProcAddress(m_hPeFfi, "pe_audio_dsp_new"));
+				m_fnPeDspFree = reinterpret_cast<void*>(::GetProcAddress(m_hPeFfi, "pe_audio_dsp_free"));
+				m_fnPeDspReset = reinterpret_cast<void*>(::GetProcAddress(m_hPeFfi, "pe_audio_dsp_reset"));
+				m_fnPeDspEq = reinterpret_cast<void*>(::GetProcAddress(m_hPeFfi, "pe_audio_dsp_set_eq_preset"));
+				m_fnPeDspNight = reinterpret_cast<void*>(::GetProcAddress(m_hPeFfi, "pe_audio_dsp_set_night_mode"));
+				m_fnPeDspLoud = reinterpret_cast<void*>(::GetProcAddress(m_hPeFfi, "pe_audio_dsp_set_loudness"));
+				m_fnPeDspPitch = reinterpret_cast<void*>(::GetProcAddress(m_hPeFfi, "pe_audio_dsp_set_pitch_speed"));
+				m_fnPeDspRg = reinterpret_cast<void*>(::GetProcAddress(m_hPeFfi, "pe_audio_dsp_set_replaygain"));
+				m_fnPeDspClock = reinterpret_cast<void*>(::GetProcAddress(m_hPeFfi, "pe_audio_dsp_set_clock_ratio"));
+				m_fnPeDspProc = reinterpret_cast<void*>(::GetProcAddress(m_hPeFfi, "pe_audio_dsp_process_f32"));
+			}
 		}
 	}
 	if (!m_hPeFfi) {
 		return;
 	}
 	if (!m_pPeDsp || m_uPeDspRate != sampleRate || m_uPeDspCh != channels) {
-		if (m_pPeDsp) {
+		if (m_pPeDsp && m_fnPeDspFree) {
 			using PeDspFreeFn = void(__cdecl*)(void*);
-			auto fnFree = reinterpret_cast<PeDspFreeFn>(::GetProcAddress(m_hPeFfi, "pe_audio_dsp_free"));
-			if (fnFree) {
-				fnFree(m_pPeDsp);
-			}
+			reinterpret_cast<PeDspFreeFn>(m_fnPeDspFree)(m_pPeDsp);
 			m_pPeDsp = nullptr;
 		}
-		using PeDspNewFn = void* (__cdecl*)(uint32_t, size_t);
-		auto fnNew = reinterpret_cast<PeDspNewFn>(::GetProcAddress(m_hPeFfi, "pe_audio_dsp_new"));
-		if (fnNew) {
-			m_pPeDsp = fnNew(static_cast<uint32_t>(sampleRate), static_cast<size_t>(channels));
+		if (m_fnPeDspNew) {
+			using PeDspNewFn = void* (__cdecl*)(uint32_t, size_t);
+			m_pPeDsp = reinterpret_cast<PeDspNewFn>(m_fnPeDspNew)(static_cast<uint32_t>(sampleRate), static_cast<size_t>(channels));
 			m_uPeDspRate = sampleRate;
 			m_uPeDspCh = channels;
+			m_bPeDspParamsDirty = true;
 		}
 	}
-	if (m_pPeDsp) {
+	if (m_pPeDsp && m_bPeDspParamsDirty) {
+		m_bPeDspParamsDirty = false;
 		using PeDspEqFn = int32_t(__cdecl*)(void*, int32_t);
 		using PeDspFlagFn = void(__cdecl*)(void*, int32_t);
 		using PeDspPitchFn = void(__cdecl*)(void*, double, int32_t);
 		using PeDspRgFn = void(__cdecl*)(void*, float);
 		using PeDspClockFn = void(__cdecl*)(void*, double);
-		auto fnEq = reinterpret_cast<PeDspEqFn>(::GetProcAddress(m_hPeFfi, "pe_audio_dsp_set_eq_preset"));
-		auto fnNight = reinterpret_cast<PeDspFlagFn>(::GetProcAddress(m_hPeFfi, "pe_audio_dsp_set_night_mode"));
-		auto fnLoud = reinterpret_cast<PeDspFlagFn>(::GetProcAddress(m_hPeFfi, "pe_audio_dsp_set_loudness"));
-		auto fnPitch = reinterpret_cast<PeDspPitchFn>(::GetProcAddress(m_hPeFfi, "pe_audio_dsp_set_pitch_speed"));
-		auto fnRg = reinterpret_cast<PeDspRgFn>(::GetProcAddress(m_hPeFfi, "pe_audio_dsp_set_replaygain"));
-		auto fnClock = reinterpret_cast<PeDspClockFn>(::GetProcAddress(m_hPeFfi, "pe_audio_dsp_set_clock_ratio"));
-		if (fnEq) {
-			fnEq(m_pPeDsp, m_nPeEqPreset);
+		if (m_fnPeDspEq) {
+			reinterpret_cast<PeDspEqFn>(m_fnPeDspEq)(m_pPeDsp, m_nPeEqPreset);
 		}
-		if (fnNight) {
-			fnNight(m_pPeDsp, m_bPeNightMode ? 1 : 0);
+		if (m_fnPeDspNight) {
+			reinterpret_cast<PeDspFlagFn>(m_fnPeDspNight)(m_pPeDsp, m_bPeNightMode ? 1 : 0);
 		}
-		if (fnLoud) {
-			fnLoud(m_pPeDsp, m_bPeLoudness ? 1 : 0);
+		if (m_fnPeDspLoud) {
+			reinterpret_cast<PeDspFlagFn>(m_fnPeDspLoud)(m_pPeDsp, m_bPeLoudness ? 1 : 0);
 		}
-		if (fnPitch) {
-			fnPitch(m_pPeDsp, m_dPePitchSpeedRate, m_bPePreservePitch ? 1 : 0);
+		if (m_fnPeDspPitch) {
+			reinterpret_cast<PeDspPitchFn>(m_fnPeDspPitch)(m_pPeDsp, m_dPePitchSpeedRate, m_bPePreservePitch ? 1 : 0);
 		}
-		if (fnRg) {
-			fnRg(m_pPeDsp, m_fPeReplayGain);
+		if (m_fnPeDspRg) {
+			reinterpret_cast<PeDspRgFn>(m_fnPeDspRg)(m_pPeDsp, m_fPeReplayGain);
 		}
-		if (fnClock) {
-			fnClock(m_pPeDsp, m_dPeClockSyncRatio);
+		if (m_fnPeDspClock) {
+			reinterpret_cast<PeDspClockFn>(m_fnPeDspClock)(m_pPeDsp, m_dPeClockSyncRatio);
 		}
 	}
 }
@@ -479,12 +488,9 @@ HRESULT CAudioSwitcherFilter::Transform(IMediaSample* pIn, IMediaSample* pOut)
 			audio_sampleformat = SAMPLE_FMT_FLT;
 		}
 		EnsurePeAudioDsp(audio_samplerate, audio_channels);
-		if (m_pPeDsp && m_hPeFfi) {
+		if (m_pPeDsp && m_fnPeDspProc) {
 			using PeDspProcFn = size_t(__cdecl*)(void*, float*, size_t);
-			auto fnProc = reinterpret_cast<PeDspProcFn>(::GetProcAddress(m_hPeFfi, "pe_audio_dsp_process_f32"));
-			if (fnProc) {
-				fnProc(m_pPeDsp, reinterpret_cast<float*>(audio_data), static_cast<size_t>(audio_samples));
-			}
+			reinterpret_cast<PeDspProcFn>(m_fnPeDspProc)(m_pPeDsp, reinterpret_cast<float*>(audio_data), static_cast<size_t>(audio_samples));
 		}
 	}
 
@@ -906,52 +912,34 @@ STDMETHODIMP CAudioSwitcherFilter::SetAudioFiltersNotForStereo(bool bDisableForS
 STDMETHODIMP CAudioSwitcherFilter::SetPeAudioDsp(int iEqPreset, bool bNightMode, bool bLoudnessNorm)
 {
 	CAutoLock cAutoLock(&m_csTransform);
-	m_nPeEqPreset = std::clamp(iEqPreset, 0, 4);
+	const int nextEq = std::clamp(iEqPreset, 0, 4);
+	if (nextEq == m_nPeEqPreset && bNightMode == m_bPeNightMode && bLoudnessNorm == m_bPeLoudness) {
+		return S_OK;
+	}
+	m_nPeEqPreset = nextEq;
 	m_bPeNightMode = bNightMode;
 	m_bPeLoudness = bLoudnessNorm;
-	if (m_pPeDsp && m_hPeFfi) {
-		using PeDspEqFn = int32_t(__cdecl*)(void*, int32_t);
-		using PeDspFlagFn = void(__cdecl*)(void*, int32_t);
-		auto fnEq = reinterpret_cast<PeDspEqFn>(::GetProcAddress(m_hPeFfi, "pe_audio_dsp_set_eq_preset"));
-		auto fnNight = reinterpret_cast<PeDspFlagFn>(::GetProcAddress(m_hPeFfi, "pe_audio_dsp_set_night_mode"));
-		auto fnLoud = reinterpret_cast<PeDspFlagFn>(::GetProcAddress(m_hPeFfi, "pe_audio_dsp_set_loudness"));
-		if (fnEq) {
-			fnEq(m_pPeDsp, m_nPeEqPreset);
-		}
-		if (fnNight) {
-			fnNight(m_pPeDsp, m_bPeNightMode ? 1 : 0);
-		}
-		if (fnLoud) {
-			fnLoud(m_pPeDsp, m_bPeLoudness ? 1 : 0);
-		}
-	}
+	m_bPeDspParamsDirty = true;
 	return S_OK;
 }
 
 STDMETHODIMP CAudioSwitcherFilter::SetPeAudioDspEx(double dPitchSpeedRate, bool bPreservePitch, float fReplayGainLinear, double dClockSyncRatio)
 {
 	CAutoLock cAutoLock(&m_csTransform);
-	m_dPePitchSpeedRate = std::clamp(dPitchSpeedRate, 0.25, 4.0);
-	m_bPePreservePitch = bPreservePitch;
-	m_fPeReplayGain = std::clamp(fReplayGainLinear, 0.05f, 8.0f);
-	m_dPeClockSyncRatio = std::clamp(dClockSyncRatio, 0.94, 1.06);
-	if (m_pPeDsp && m_hPeFfi) {
-		using PeDspPitchFn = void(__cdecl*)(void*, double, int32_t);
-		using PeDspRgFn = void(__cdecl*)(void*, float);
-		using PeDspClockFn = void(__cdecl*)(void*, double);
-		auto fnPitch = reinterpret_cast<PeDspPitchFn>(::GetProcAddress(m_hPeFfi, "pe_audio_dsp_set_pitch_speed"));
-		auto fnRg = reinterpret_cast<PeDspRgFn>(::GetProcAddress(m_hPeFfi, "pe_audio_dsp_set_replaygain"));
-		auto fnClock = reinterpret_cast<PeDspClockFn>(::GetProcAddress(m_hPeFfi, "pe_audio_dsp_set_clock_ratio"));
-		if (fnPitch) {
-			fnPitch(m_pPeDsp, m_dPePitchSpeedRate, m_bPePreservePitch ? 1 : 0);
-		}
-		if (fnRg) {
-			fnRg(m_pPeDsp, m_fPeReplayGain);
-		}
-		if (fnClock) {
-			fnClock(m_pPeDsp, m_dPeClockSyncRatio);
-		}
+	const double nextRate = std::clamp(dPitchSpeedRate, 0.25, 4.0);
+	const float nextRg = std::clamp(fReplayGainLinear, 0.05f, 8.0f);
+	const double nextClock = std::clamp(dClockSyncRatio, 0.94, 1.06);
+	if (std::fabs(nextRate - m_dPePitchSpeedRate) < 1e-6
+		&& bPreservePitch == m_bPePreservePitch
+		&& std::fabs(nextRg - m_fPeReplayGain) < 1e-6f
+		&& std::fabs(nextClock - m_dPeClockSyncRatio) < 1e-6) {
+		return S_OK;
 	}
+	m_dPePitchSpeedRate = nextRate;
+	m_bPePreservePitch = bPreservePitch;
+	m_fPeReplayGain = nextRg;
+	m_dPeClockSyncRatio = nextClock;
+	m_bPeDspParamsDirty = true;
 	return S_OK;
 }
 

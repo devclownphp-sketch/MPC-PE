@@ -69,7 +69,7 @@ CBaseSplitterFile::CBaseSplitterFile(IAsyncReader* pAsyncReader, HRESULT& hr, in
 
 	m_pSyncReader = m_pAsyncReader;
 
-	const bool bHttpSource = (m_pSyncReader && m_pSyncReader->GetSourceType() == CAsyncFileReader::SourceType::HTTP) || m_fmode == FM_FILE_DL;
+	const bool bHttpSource = (m_pSyncReader && (m_pSyncReader->GetSourceType() == CAsyncFileReader::SourceType::HTTP || m_pSyncReader->GetSourceType() == CAsyncFileReader::SourceType::SHM)) || m_fmode == FM_FILE_DL;
 	int cachelen = bHttpSource ? (512 * KILOBYTE) : (64 * KILOBYTE);
 	if (!SetCacheSize(cachelen)) {
 		hr = E_OUTOFMEMORY;

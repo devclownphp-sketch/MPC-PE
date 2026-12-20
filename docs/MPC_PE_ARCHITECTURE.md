@@ -9,7 +9,7 @@
 
 ## 1. 29-Crate Safe-Rust Workspace (`packages/`)
 
-All custom streaming, shared-memory transport, protocol parsers, zero-extraction archive slicing, GPU/HDR truth inspectors, DSP, subtitle processing, playlist sorting, WCAG 4-theme design tokens, keyboard-first UI navigation, security policies, update verification, and the Windows portable installer are written in **Rust (`2024` edition)** (`124` `.rs` files · `37,472` lines · `10.44%` non-`ExtLib` · `174/174` tests · `0` `clippy -D warnings` · `0` `cargo audit` vulnerabilities across `121` deps · `cargo deny` OK):
+All custom streaming, shared-memory transport, protocol parsers, zero-extraction archive slicing, GPU/HDR truth inspectors, DSP, subtitle processing, playlist sorting, WCAG 4-theme design tokens, keyboard-first UI navigation, security policies, update verification, and the Windows portable installer are written in **Rust (`2024` edition)** (`125` `.rs` files · `37,833` lines · `9.62%` non-`ExtLib` · `179/179` tests · `0` `clippy -D warnings` · `0` `cargo audit` vulnerabilities across `123` deps · `cargo deny` OK):
 
 | Crate (`packages/`) | Safety Policy | Role |
 |---|---|---|
@@ -19,7 +19,7 @@ All custom streaming, shared-memory transport, protocol parsers, zero-extraction
 | `pe-shm-bridge` | `#![forbid(unsafe_code)]` | Fixed-layout 4 KiB header + 4 MiB slab window protocol (`MPCPESHM` v1), 128-bit hex token validation, `Local\MPCPE_SHM_*` naming, zero-syscall window-hit logic, and throughput benchmarks |
 | `pe-shm-win` | Isolated Win32 OS adapter | Safe RAII wrapper (`WinShmServer`, `WinShmClient`, `WinShmStopSignal`) encapsulating `CreateFileMappingW`, `OpenFileMappingW`, `MapViewOfFile`, `CreateEventW`, and `WaitForMultipleObjects` |
 | `pe-archive` | `#![forbid(unsafe_code)]` | Pure-Rust zero-extraction media indexer and bounded `ArchiveSliceReader` for stored ZIP (incl. ZIP64), stored RAR4/RAR5, and ISO-9660 with strict bounds & depth caps |
-| `pe-codec-probe` | `#![forbid(unsafe_code)]` | Hardware decoder capability matrix (`H264`, `HEVC` 8/10/12b 4:2:0/4:2:2/4:4:4, `AV1`, `VP9`, `MPEG2`, `VC1`, `VVC`) and plain-English HW vs SW fallback diagnostics |
+| `pe-codec-probe` | `#![forbid(unsafe_code)]` | Hardware decoder capability matrix (`H264`, `HEVC` 8/10/12b 4:2:0/4:2:2/4:4:4, `AV1`, `VP9`, `MPEG2`, `VC1`, `VVC` -> `vvdec SW (MT)`), verified across AMD / NVIDIA / Intel / Legacy SW test profiles |
 | `pe-color` | `#![forbid(unsafe_code)]` | HDR10 / HLG / HDR10+ / Dolby Vision Profile `5/7/8.1/8.4` honest output-path inspector + PQ OETF HDR subtitle brightness nit-cap calculator (`80–400 nits`) |
 | `pe-audiotools` | `#![forbid(unsafe_code)]` | Real-time 10-band parametric EQ, Night-Mode DRC, EBU R128 loudness normalizer, **WSOLA pitch-locked time stretcher (`0.25x–4.0x`)**, **ReplayGain/R128 tag parser with clip guard**, **`ClockSyncResampler` (4-point Hermite display-sync ratio)**, stereo widener, TPDF dither, ITU downmix |
 | `pe-installer-win` | `cli.rs` `#![forbid(unsafe_code)]` | 100% pure-Rust Windows portable setup (`MPC-PE-Portable-Setup.exe`); Dark/Pink `#FF5CA8` Win32 Wizard, embedded LZMA2 `.tar.xz`, `HKCU` `PATH` / `Open With` / `MPCVR` / COM shortcuts, `--silent`, `--wait-pid`, `--relaunch`, `--register`, `--uninstall` (`0` `cmd.exe`) |
@@ -27,7 +27,7 @@ All custom streaming, shared-memory transport, protocol parsers, zero-extraction
 | `pe-search` | `#![forbid(unsafe_code)]` | Live word-by-word & fuzzy `Options (O)` search index mapping directly to `CPPageSheet` pages (`0..=26`) + exact child `control_id` focus |
 | `pe-profiles` | `#![forbid(unsafe_code)]` | Smart Auto-Profiles (`HDR`, `Anime`, `4K`, `Night Audio`), 1-click HLSL presets (`Off`, `Anime Crisp`, `Deband`, `Cinema Sharpen`), and smart `--alang`/`--slang` + `"Signs & Songs"`/`"Forced"` vs `"Commentary"`/`"SDH"` track selector |
 | `pe-chapters` | `#![forbid(unsafe_code)]` | Automatic Intro / OP / ED / Recap / Credits / Sponsor chapter detector and bounded skip merger |
-| `pe-palette` | `#![forbid(unsafe_code)]` | `Ctrl+K` Command Palette (`43` fuzzy actions including all 4 themes + direct local `Open File`) + **3-Page `Shift+I` Live Playback-Chain Stats Overlay** |
+| `pe-palette` | `#![forbid(unsafe_code)]` | `Ctrl+K` Command Palette (`44` fuzzy actions including all 4 themes, direct local `Open File`, and `M3U/PLS/XSPF` import/sort) + **3-Page `Shift+I` Live Playback-Chain Stats Overlay** |
 | `pe-library` | `#![forbid(unsafe_code)]` | Privacy-safe local watch-history, scene bookmarks, A-B loops, and per-file **Watch-Later state** (strictly refuses all `http://`/`https://`/signed URLs) |
 | `pe-network` | `#![forbid(unsafe_code)]` | Strict protocol classifier, credential redactor, SMB2/3 `smb:// -> \\server\share` UNC mapper (blocking raw `..`/`%2e%2e` traversal), UNIX/DOS FTP listing parser, SRT parameter inspector, WebDAV/HTTP autoindex |
 | `pe-clipper`, `pe-subtitles`, `pe-ipc`, `pe-playlist`, `pe-hls` | `#![forbid(unsafe_code)]` | Lossless keyframe clip planner, SRT/VTT/ASS SDH cleaner & FPS resync, authenticated loopback JSON-RPC, M3U8/PLS/XSPF natural episode sorter, HLS/DASH parser |
@@ -43,7 +43,7 @@ All custom streaming, shared-memory transport, protocol parsers, zero-extraction
 - **Unified Minimalist UI & 4 Cohesive Themes (`DarkTheme`, `PPageSheet`, `PPageMpcPe`, `StreamDlg`, `PlayerSeekBar`, `PlayerToolBar`, `PlayerStatusBar`):**
   - All 4 themes (**Black Classic**, **White Classic**, **Pink Black**, **Pink White** with soft pink gradient) read colors directly from `pe_theme_color_bgr` across main bars, crisp SVG light/dark toolbar icons, `Options (O)`, `Ctrl+O`, `Ctrl+K`, and message boxes — eliminating all light/dark theme clashes.
   - Compact bottom chrome (`IDD_PLAYERSEEKBAR` `11` DLU, `IDD_PLAYERSTATUSBAR` `11` DLU with centered baseline and 1px hairline divider) eliminates wasted space under the timeline.
-  - All settings consolidated into **`Options (O) → MPC-PE`** with `256px` left pane, 2-line minimal owner-drawn search cards, and Rust `pe-ui-nav` keyboard navigation (`Up`/`Down`/`Left`/`Right`/`Enter`/`Space`/`Esc` + bounded numeric clamping); **`Ctrl+O`** is media-only with a prominent top **`Open File...`** button.
+  - All settings consolidated into **`Options (O) → MPC-PE`** with `256px` left pane, 2-line minimal owner-drawn search cards, and Rust `pe-ui-nav` keyboard navigation (`Up`/`Down`/`Left`/`Right`/`Enter`/`Space`/`Esc` + bounded numeric clamping); **`Ctrl+O`** is media-only with a prominent top **`Open File...`** button; and a dedicated **`MPC-PE` Tools Menu** (menu bar & right-click) exposes Lossless A-B Clip, SDH Cleaner, `25↔23.976 fps` Resync, Natural Series Sort, **M3U/PLS/XSPF Import & Natural Sort** (`ImportAndSortExternalPlaylist` via `pe_playlist_parse_and_sort_json`), GPU Decoder Report, Watch-Later Restore, and Signed Updates in 1 click.
 
 ---
 

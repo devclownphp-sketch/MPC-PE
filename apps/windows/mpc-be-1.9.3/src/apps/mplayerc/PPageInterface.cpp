@@ -79,6 +79,7 @@ BOOL CPPageInterface::OnInitDialog()
 	CAppSettings& s = AfxGetAppSettings();
 
 	m_UseDarkThemeCtrl.SetCheck(s.bUseDarkTheme);
+	m_bOrigUseDarkTheme		= s.bUseDarkTheme;
 	m_nThemeBrightness		= m_nThemeBrightness_Old	= s.nThemeBrightness;
 	m_nThemeRed				= m_nThemeRed_Old			= s.nThemeRed;
 	m_nThemeGreen			= m_nThemeGreen_Old			= s.nThemeGreen;
@@ -86,6 +87,9 @@ BOOL CPPageInterface::OnInitDialog()
 	m_chkDarkMenu.SetCheck(s.bDarkMenu);
 	m_chkDarkTitle.SetCheck(s.bDarkTitle);
 	m_chkDarkDialogs.SetCheck(s.bDarkDialogs);
+	m_bOrigDarkMenu			= s.bDarkMenu;
+	m_bOrigDarkTitle		= s.bDarkTitle;
+	m_bOrigDarkDialogs		= s.bDarkDialogs;
 
 	m_ThemeBrightnessCtrl.SetRange	(0, 100, TRUE);
 	m_ThemeRedCtrl.SetRange			(0, 255, TRUE);
@@ -154,38 +158,85 @@ BOOL CPPageInterface::OnInitDialog()
 	return TRUE;
 }
 
+BOOL CPPageInterface::OnSetActive()
+{
+	const BOOL ok = __super::OnSetActive();
+	if (::IsWindow(m_UseDarkThemeCtrl.GetSafeHwnd())) {
+		const CAppSettings& s = AfxGetAppSettings();
+		m_UseDarkThemeCtrl.SetCheck(s.bUseDarkTheme);
+		m_chkDarkMenu.SetCheck(s.bDarkMenu);
+		m_chkDarkTitle.SetCheck(s.bDarkTitle);
+		m_chkDarkDialogs.SetCheck(s.bDarkDialogs);
+		m_bOrigUseDarkTheme = s.bUseDarkTheme;
+		m_bOrigDarkMenu = s.bDarkMenu;
+		m_bOrigDarkTitle = s.bDarkTitle;
+		m_bOrigDarkDialogs = s.bDarkDialogs;
+		m_nThemeBrightness = m_nThemeBrightness_Old = s.nThemeBrightness;
+		m_nThemeRed = m_nThemeRed_Old = s.nThemeRed;
+		m_nThemeGreen = m_nThemeGreen_Old = s.nThemeGreen;
+		m_nThemeBlue = m_nThemeBlue_Old = s.nThemeBlue;
+		UpdateData(FALSE);
+	}
+	return ok;
+}
+
 BOOL CPPageInterface::OnApply()
 {
 	UpdateData();
 
 	CAppSettings& s = AfxGetAppSettings();
 
+	const bool themeSlidersChanged = (m_nThemeBrightness != m_nThemeBrightness_Old)
+		|| (m_nThemeRed != m_nThemeRed_Old)
+		|| (m_nThemeGreen != m_nThemeGreen_Old)
+		|| (m_nThemeBlue != m_nThemeBlue_Old);
+	const bool uiUseDark = !!m_UseDarkThemeCtrl.GetCheck();
+	const bool uiDarkMenu = !!m_chkDarkMenu.GetCheck();
+	const bool uiDarkTitle = !!m_chkDarkTitle.GetCheck();
+	const bool uiDarkDialogs = !!m_chkDarkDialogs.GetCheck();
+	const bool darkFlagsEdited = (uiUseDark != m_bOrigUseDarkTheme)
+		|| (uiDarkMenu != m_bOrigDarkMenu)
+		|| (uiDarkTitle != m_bOrigDarkTitle)
+		|| (uiDarkDialogs != m_bOrigDarkDialogs);
+
 	s.clrFaceABGR			= m_clrFaceABGR;
 	s.clrOutlineABGR		= m_clrOutlineABGR;
-	s.nThemeBrightness		= m_nThemeBrightness;
-	s.nThemeRed				= m_nThemeRed;
-	s.nThemeGreen			= m_nThemeGreen;
-	s.nThemeBlue			= m_nThemeBlue;
+	if (themeSlidersChanged) {
+		s.nThemeBrightness		= m_nThemeBrightness;
+		s.nThemeRed				= m_nThemeRed;
+		s.nThemeGreen			= m_nThemeGreen;
+		s.nThemeBlue			= m_nThemeBlue;
+	}
 
 	ApplyOSDTransparent();
 
 	auto pFrame			= AfxGetMainFrame();
-	BOOL bUseDarkTheme	= s.bUseDarkTheme;
-	s.bUseDarkTheme	= !!m_UseDarkThemeCtrl.GetCheck();
-	if (::IsWindow(pFrame->m_hWnd_toolbar) && (s.bUseDarkTheme != !!bUseDarkTheme)) {
+	const bool prevUseDark	= s.bUseDarkTheme;
+	const bool prevDarkDialogs = s.bDarkDialogs;
+	const bool prevDarkMenu = s.bDarkMenu;
+	if (darkFlagsEdited) {
+		s.bUseDarkTheme = uiUseDark;
+		s.bDarkMenu = uiDarkMenu;
+		s.bDarkTitle = uiDarkTitle;
+		s.bDarkDialogs = uiDarkDialogs;
+		m_bOrigUseDarkTheme = uiUseDark;
+		m_bOrigDarkMenu = uiDarkMenu;
+		m_bOrigDarkTitle = uiDarkTitle;
+		m_bOrigDarkDialogs = uiDarkDialogs;
+		if (uiUseDark && (s.nPeThemeMode == 1 || s.nPeThemeMode == 3)) {
+			s.nPeThemeMode = (s.nPeThemeMode == 3) ? 2 : 0;
+		} else if (!uiUseDark && (s.nPeThemeMode == 0 || s.nPeThemeMode == 2)) {
+			s.nPeThemeMode = (s.nPeThemeMode == 2) ? 3 : 1;
+		}
+	}
+
+	if (::IsWindow(pFrame->m_hWnd_toolbar) && (s.bUseDarkTheme != prevUseDark) && pFrame->GetLoadState() != MLS_LOADED) {
 		::PostMessageW(pFrame->m_hWnd_toolbar, WM_SIZE, s.nLastWindowType, MAKELPARAM(s.szLastWindowSize.cx, s.szLastWindowSize.cx));
 		::PostMessageW(pFrame->m_hWnd,         WM_SIZE, s.nLastWindowType, MAKELPARAM(s.szLastWindowSize.cx, s.szLastWindowSize.cy));
 	}
-	s.bDarkMenu = !!m_chkDarkMenu.GetCheck();
-	s.bDarkTitle = !!m_chkDarkTitle.GetCheck();
-	const bool bDarkDialogs = s.bDarkDialogs;
-	s.bDarkDialogs = !!m_chkDarkDialogs.GetCheck();
 
-	// If either toggle that decides the dialog theme changed while the Options dialog is still
-	// open, re-theme the whole property sheet so it doesn't end up a mix of light and dark
-	// controls. GA_ROOT gives the sheet's top-level window (the pages live under it).
-	if (!!s.bUseDarkTheme != !!bUseDarkTheme || s.bDarkDialogs != bDarkDialogs) {
-		TreePropSheet::CPropPageFrameDefault::s_bDarkMode = DarkTheme::IsActive();
+	if (s.bUseDarkTheme != prevUseDark || s.bDarkDialogs != prevDarkDialogs) {
+		TreePropSheet::CPropPageFrameDefault::s_bDarkMode = DarkTheme::IsActive() || DarkTheme::IsLightPeTheme();
 		TreePropSheet::CPropPageFrameDefault::s_clrFace   = DarkTheme::FaceColor();
 		TreePropSheet::CPropPageFrameDefault::s_clrText   = DarkTheme::TextColor();
 		DarkTheme::RefreshTheme(::GetAncestor(GetSafeHwnd(), GA_ROOT));
@@ -228,7 +279,9 @@ BOOL CPPageInterface::OnApply()
 	pFrame->CreateThumbnailToolbar();
 	pFrame->UpdateThumbarButton();
 	pFrame->UpdateThumbnailClip();
-	pFrame->SetAudioPicture();
+	if (pFrame->GetLoadState() != MLS_LOADED || pFrame->m_bAudioOnly) {
+		pFrame->SetAudioPicture();
+	}
 
 	pFrame->m_wndPreView.SetRelativeSize(s.iSmartSeekSize);
 
@@ -252,9 +305,13 @@ BOOL CPPageInterface::OnApply()
 	pFrame->SetColor();
 	pFrame->SetColorTitle();
 
-	pFrame->ResetMenu();
-	pFrame->m_wndStatusBar.SetMenu();
-	pFrame->Invalidate();
+	if (s.bUseDarkTheme != prevUseDark || s.bDarkMenu != prevDarkMenu) {
+		pFrame->ResetMenu();
+		pFrame->m_wndStatusBar.SetMenu();
+	}
+	if (pFrame->GetLoadState() != MLS_LOADED) {
+		pFrame->Invalidate();
+	}
 
 	m_nThemeBrightness_Old	= s.nThemeBrightness;
 	m_nThemeRed_Old			= s.nThemeRed;

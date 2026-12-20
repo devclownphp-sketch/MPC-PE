@@ -1167,6 +1167,26 @@ fn extract_tar_xz_payload(target_dir: &Path, notify_hwnd: HWND) -> Result<(), St
         ));
     }
 
+    for lockable in [
+        "MPCBEShellExt64.dll",
+        "pe_ffi.dll",
+        "MpcVideoRenderer64.ax",
+        "mpciconlib.dll",
+    ] {
+        let target = validated.join(lockable);
+        let staged_old = validated.join(format!("{lockable}.old"));
+        let _ = fs::remove_file(&staged_old);
+        if target.exists()
+            && fs::OpenOptions::new().write(true).open(&target).is_err()
+            && fs::rename(&target, &staged_old).is_ok()
+        {
+            let old_w = to_wide(&staged_old.to_string_lossy());
+            unsafe {
+                MoveFileExW(old_w.as_ptr(), ptr::null(), MOVEFILE_DELAY_UNTIL_REBOOT);
+            }
+        }
+    }
+
     let mut sys_buf = [0u16; MAX_PATH as usize];
     let sys_len = unsafe { GetSystemDirectoryW(sys_buf.as_mut_ptr(), MAX_PATH) } as usize;
     let tar_exe = PathBuf::from(String::from_utf16_lossy(&sys_buf[..sys_len])).join("tar.exe");

@@ -52,6 +52,12 @@ pub fn validate_target_dir(dir: &Path) -> Result<PathBuf, String> {
     {
         return Err("refusing symlink install target directory".to_string());
     }
+    if dir.join(".git").exists() && dir.join("Cargo.toml").exists() {
+        return Err(
+            "refusing to overwrite source repository directory (contains .git and Cargo.toml)"
+                .to_string(),
+        );
+    }
     Ok(dir.to_path_buf())
 }
 

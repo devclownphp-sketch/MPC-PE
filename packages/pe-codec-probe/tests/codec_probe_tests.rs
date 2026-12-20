@@ -74,3 +74,71 @@ fn selects_hw_for_supported_hevc_and_explains_sw_fallback_for_422_and_hi10p() {
     };
     assert!(!select_decoder(&hevc_main10, &sw_adapter).use_hardware);
 }
+
+#[test]
+fn multi_vendor_gpu_matrix_amd_nvidia_intel_and_fallback() {
+    let nvidia_rtx = GpuDecodeCapabilities {
+        adapter_name: "NVIDIA GeForce RTX 4060".to_string(),
+        vendor: vendor_from_pci_id(0x10DE),
+        hevc_10bit_420: true,
+        hevc_10bit_444: true,
+        hevc_10bit_422: false,
+        av1_10bit_420: true,
+        vp9_10bit_420: true,
+        max_width: 7680,
+        max_height: 4320,
+        ..GpuDecodeCapabilities::default()
+    };
+    let intel_arc = GpuDecodeCapabilities {
+        adapter_name: "Intel Arc Graphics (QSV)".to_string(),
+        vendor: vendor_from_pci_id(0x8086),
+        hevc_10bit_420: true,
+        hevc_10bit_422: true,
+        hevc_10bit_444: true,
+        av1_10bit_420: true,
+        vp9_10bit_420: true,
+        vvc_10bit: false,
+        max_width: 7680,
+        max_height: 4320,
+        ..GpuDecodeCapabilities::default()
+    };
+
+    let av1_4k = VideoStreamProfile {
+        codec: VideoCodecId::Av1,
+        bit_depth: 10,
+        chroma: ChromaSubsampling::Yuv420,
+        width: 3840,
+        height: 2160,
+        interlaced: false,
+    };
+    let nv_av1 = select_decoder(&av1_4k, &nvidia_rtx);
+    assert!(nv_av1.use_hardware);
+    assert!(nv_av1.backend.contains("NVDEC"));
+
+    let intel_av1 = select_decoder(&av1_4k, &intel_arc);
+    assert!(intel_av1.use_hardware);
+    assert!(intel_av1.backend.contains("QSV"));
+
+    let hevc_422 = VideoStreamProfile {
+        codec: VideoCodecId::Hevc,
+        bit_depth: 10,
+        chroma: ChromaSubsampling::Yuv422,
+        width: 3840,
+        height: 2160,
+        interlaced: false,
+    };
+    assert!(select_decoder(&hevc_422, &intel_arc).use_hardware);
+    assert!(!select_decoder(&hevc_422, &nvidia_rtx).use_hardware);
+
+    let vvc_4k = VideoStreamProfile {
+        codec: parse_codec_name("H.266 VVC"),
+        bit_depth: 10,
+        chroma: ChromaSubsampling::Yuv420,
+        width: 3840,
+        height: 2160,
+        interlaced: false,
+    };
+    let vvc_sel = select_decoder(&vvc_4k, &intel_arc);
+    assert!(!vvc_sel.use_hardware);
+    assert!(vvc_sel.backend.contains("vvdec"));
+}

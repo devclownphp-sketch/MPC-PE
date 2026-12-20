@@ -87,6 +87,17 @@ class __declspec(uuid("18C16B08-6497-420e-AD14-22D21C2CEAB7"))
 	float m_fPeReplayGain = 1.0f;
 	double m_dPeClockSyncRatio = 1.0;
 	bool m_bPeFfiAttempted = false;
+	bool m_bPeDspParamsDirty = true;
+	void* m_fnPeDspNew = nullptr;
+	void* m_fnPeDspFree = nullptr;
+	void* m_fnPeDspReset = nullptr;
+	void* m_fnPeDspEq = nullptr;
+	void* m_fnPeDspNight = nullptr;
+	void* m_fnPeDspLoud = nullptr;
+	void* m_fnPeDspPitch = nullptr;
+	void* m_fnPeDspRg = nullptr;
+	void* m_fnPeDspClock = nullptr;
+	void* m_fnPeDspProc = nullptr;
 
 	bool IsPeDspActive() const;
 

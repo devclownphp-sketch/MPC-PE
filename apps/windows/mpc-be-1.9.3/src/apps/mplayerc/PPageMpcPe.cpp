@@ -176,12 +176,38 @@ BOOL CPPageMpcPe::OnInitDialog()
 	return TRUE;
 }
 
+BOOL CPPageMpcPe::OnSetActive()
+{
+	const BOOL ok = __super::OnSetActive();
+	if (::IsWindow(m_themeCombo.GetSafeHwnd())) {
+		const CAppSettings& s = AfxGetAppSettings();
+		m_themeCombo.SetCurSel(std::clamp(s.nPeThemeMode, 0, 3));
+		m_strSeekSmall = FormatSeekSeconds(s.nJumpDistS);
+		m_strSeekMed = FormatSeekSeconds(s.nJumpDistM);
+		m_strSeekLarge = FormatSeekSeconds(s.nJumpDistL);
+		m_bSeekKeyframe = s.fFastSeek ? TRUE : FALSE;
+		m_nSeekDelayMs = std::clamp(s.nStreamSeekCoalesceMs, 0, 500);
+		UpdateData(FALSE);
+	}
+	return ok;
+}
+
 BOOL CPPageMpcPe::OnApply()
 {
 	UpdateData(TRUE);
 
 	CAppSettings& s = AfxGetAppSettings();
 	const int prevTheme = s.nPeThemeMode;
+	const int prevEq = s.nPeEqPreset;
+	const bool prevNight = s.bPeNightMode;
+	const bool prevLoudness = s.bPeLoudnessNorm;
+	const bool prevPitch = s.bPePitchSpeed;
+	const bool prevIpc = s.bPeIpcEnabled;
+	const int prevHdrNits = s.nPeHdrSubNits;
+	const bool prevHudShow = s.bStreamHudVisible;
+	const int prevHudPos = s.nStreamHudPos;
+	const UINT prevHudMask = s.uStreamHudMask;
+
 	const int newTheme = std::clamp(m_themeCombo.GetCurSel(), 0, 3);
 
 	s.nJumpDistS = ParseSeekSecondsToMs(m_strSeekSmall, s.nJumpDistS);
@@ -218,6 +244,16 @@ BOOL CPPageMpcPe::OnApply()
 	s.bPeSmartTrackRules = (m_bTrackRules != FALSE);
 	s.bPeIpcEnabled = (m_bIpcEnabled != FALSE);
 
+	const bool audioDspChanged = (s.nPeEqPreset != prevEq)
+		|| (s.bPeNightMode != prevNight)
+		|| (s.bPeLoudnessNorm != prevLoudness)
+		|| (s.bPePitchSpeed != prevPitch);
+	const bool ipcChanged = (s.bPeIpcEnabled != prevIpc);
+	const bool hudChanged = (s.bStreamHudVisible != prevHudShow)
+		|| (s.nStreamHudPos != prevHudPos)
+		|| (s.uStreamHudMask != prevHudMask);
+	const bool hdrNitsChanged = (s.nPeHdrSubNits != prevHdrNits);
+
 	if (auto* pMain = AfxGetMainFrame()) {
 		if (newTheme != prevTheme) {
 			pMain->ApplyPeThemePresetLive(newTheme);
@@ -225,13 +261,21 @@ BOOL CPPageMpcPe::OnApply()
 				pSheet->RefreshPeThemeLive();
 			}
 		}
-		pMain->ApplyPeAudioDspLive();
-		pMain->SyncPeIpcServerState();
-		pMain->RefreshStreamHudTargets();
-		CStringW curLow = pMain->GetCurFileName();
-		curLow.MakeLower();
-		const bool isHdrCur = (curLow.Find(L"hdr") >= 0 || curLow.Find(L"dolby") >= 0 || curLow.Find(L"dovi") >= 0 || curLow.Find(L".dv.") >= 0 || curLow.Find(L"hlg") >= 0);
-		pMain->ApplyPeHdrSubNitCapLive(s.nPeHdrSubNits > 0 && isHdrCur);
+		if (audioDspChanged) {
+			pMain->ApplyPeAudioDspLive();
+		}
+		if (ipcChanged) {
+			pMain->SyncPeIpcServerState();
+		}
+		if (hudChanged) {
+			pMain->RefreshStreamHudTargets();
+		}
+		if (hdrNitsChanged) {
+			CStringW curLow = pMain->GetCurFileName();
+			curLow.MakeLower();
+			const bool isHdrCur = (curLow.Find(L"hdr") >= 0 || curLow.Find(L"dolby") >= 0 || curLow.Find(L"dovi") >= 0 || curLow.Find(L".dv.") >= 0 || curLow.Find(L"hlg") >= 0);
+			pMain->ApplyPeHdrSubNitCapLive(s.nPeHdrSubNits > 0 && isHdrCur);
+		}
 	} else {
 		s.nPeThemeMode = newTheme;
 	}

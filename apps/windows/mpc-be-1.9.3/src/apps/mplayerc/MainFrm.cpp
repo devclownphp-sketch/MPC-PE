@@ -259,6 +259,7 @@ BEGIN_MESSAGE_MAP(CMainFrame, CFrameWnd)
 	ON_UPDATE_COMMAND_UI(ID_FILE_OPENFILEURL, OnUpdateFileOpen)
 	ON_COMMAND(ID_FILE_OPENSTREAM, OnFileOpenStream)
 	ON_COMMAND(ID_STREAM_QUEUE_NEXT, OnStreamQueueNext)
+	ON_COMMAND_RANGE(ID_PE_COMMAND_PALETTE, ID_PE_TOOL_OPTIONS, OnPeToolCommand)
 	ON_UPDATE_COMMAND_UI(ID_FILE_OPENSTREAM, OnUpdateFileOpen)
 	ON_WM_COPYDATA()
 	ON_COMMAND(ID_FILE_OPENDVD, OnFileOpenDVD)
@@ -5816,7 +5817,9 @@ void CMainFrame::QueueCoalescedStreamSeek(REFERENCE_TIME rtSeekTo)
 	if (rtSeekTo < 0) {
 		rtSeekTo = 0;
 	}
-	if (rtStop > 0 && rtSeekTo > rtStop) {
+	if (rtStop > 2 * UNITS && rtSeekTo >= rtStop - UNITS) {
+		rtSeekTo = rtStop - UNITS;
+	} else if (rtStop > 0 && rtSeekTo > rtStop) {
 		rtSeekTo = rtStop;
 	}
 	m_rtStreamPendingSeek = rtSeekTo;
@@ -9071,21 +9074,44 @@ void CMainFrame::OnPlaySeek(UINT nID)
 		rtSeekTo /= 10000i64 * 100;
 	}
 
+	const REFERENCE_TIME rtDelta = rtSeekTo;
 	const REFERENCE_TIME rtPos = (m_bActiveStreamSession && m_bStreamSeekPending) ? m_rtStreamPendingSeek : m_wndSeekBar.GetPos();
-	rtSeekTo += rtPos;
+	const REFERENCE_TIME rtDur = m_wndSeekBar.GetRange();
+	REFERENCE_TIME rtExactTarget = rtPos + rtDelta;
+	if (rtExactTarget < 0) {
+		rtExactTarget = 0;
+	}
+	if (bSeekingForward && rtDur > 2 * UNITS && rtExactTarget >= rtDur - UNITS) {
+		rtExactTarget = rtDur - UNITS;
+	} else if (rtDur > 0 && rtExactTarget > rtDur) {
+		rtExactTarget = rtDur;
+	}
+	rtSeekTo = rtExactTarget;
 
 	if (s.fFastSeek) {
 		MatroskaLoadKeyFrames();
 	}
 
 	if (s.fFastSeek && !m_kfs.empty()) {
-		// seek to the closest keyframe, but never in the opposite direction
-		rtSeekTo = GetClosestKeyFrame(rtSeekTo);
-		if ((bSeekingForward && rtSeekTo <= rtPos) ||
+		const REFERENCE_TIME rtMaxDeviation = std::max<REFERENCE_TIME>(60LL * UNITS, std::llabs(rtDelta) * 4LL);
+		REFERENCE_TIME rtKf = GetClosestKeyFrame(rtExactTarget);
+		if ((bSeekingForward && rtKf <= rtPos) ||
 				(!bSeekingForward &&
-				 rtSeekTo >= rtPos - (GetMediaState() == State_Running ? 10000000 : 0))) {
-			OnPlaySeekKey(bSeekingForward ? ID_PLAY_SEEKKEYFORWARD : ID_PLAY_SEEKKEYBACKWARD);
-			return;
+				 rtKf >= rtPos - (GetMediaState() == State_Running ? 10000000 : 0))) {
+			std::pair<REFERENCE_TIME, REFERENCE_TIME> neighbours;
+			const REFERENCE_TIME rtAnchor = rtPos - (bSeekingForward ? 0 : ((GetMediaState() == State_Running) ? 10000000 : 10000));
+			if (GetNeighbouringKeyFrames(rtAnchor, neighbours)) {
+				rtKf = bSeekingForward ? neighbours.second : neighbours.first;
+			}
+		}
+		if (bSeekingForward && rtDur > 2 * UNITS && rtKf >= rtDur - UNITS) {
+			rtKf = rtExactTarget;
+		}
+		if (std::llabs(rtKf - rtExactTarget) <= rtMaxDeviation
+			&& ((bSeekingForward && rtKf > rtPos) || (!bSeekingForward && rtKf < rtPos))) {
+			rtSeekTo = rtKf;
+		} else {
+			rtSeekTo = rtExactTarget;
 		}
 	}
 
@@ -9130,12 +9156,7 @@ void CMainFrame::OnPlaySeekKey(UINT nID)
 		REFERENCE_TIME rtSeekTo = rtPos - (bSeekingForward ? 0 : (GetMediaState() == State_Running) ? 10000000 : 10000);
 
 		REFERENCE_TIME rtDuration = m_wndSeekBar.GetRange();
-		if (rtDuration && rtSeekTo >= rtDuration) {
-			if (m_bActiveStreamSession && GetPlaybackMode() == PM_FILE) {
-				QueueCoalescedStreamSeek(rtDuration);
-				return;
-			}
-			SeekTo(rtDuration);
+		if (rtDuration > 2 * UNITS && rtSeekTo >= rtDuration - UNITS) {
 			return;
 		}
 
@@ -18293,7 +18314,9 @@ void CMainFrame::ShowOptions(int idPage)
 			SetAlwaysOnTop(s.iOnTop);
 		}
 
-		m_wndView.LoadLogo();
+		if (m_eMediaLoadState != MLS_LOADED || m_bAudioOnly) {
+			m_wndView.LoadLogo();
+		}
 	}
 
 	if (!IsD3DFullScreenMode()) {
@@ -18306,7 +18329,9 @@ void CMainFrame::ShowOptions(int idPage)
 		}
 	}
 
-	Invalidate();
+	if (m_eMediaLoadState != MLS_LOADED) {
+		Invalidate();
+	}
 	m_wndStatusBar.Relayout();
 	m_wndPlaylistBar.Invalidate();
 
@@ -22215,6 +22240,7 @@ namespace {
 void CMainFrame::ApplyPeThemePresetLive(int mode)
 {
 	CAppSettings& s = AfxGetAppSettings();
+	const bool prevDarkMenu = (s.bUseDarkTheme && s.bDarkMenu);
 	s.nPeThemeMode = std::clamp(mode, 0, 3);
 	if (s.nPeThemeMode == 0) {
 		s.bUseDarkTheme = true;
@@ -22240,25 +22266,56 @@ void CMainFrame::ApplyPeThemePresetLive(int mode)
 		s.bDarkMenu = false;
 		s.bDarkTitle = false;
 	}
+	if (DarkTheme::IsActive()) {
+		DarkTheme::AllowDarkModeForApp();
+	} else {
+		DarkTheme::DisableForWindow(m_hWnd);
+	}
 	SetColor();
 	SetColorTitle();
 	if (!s.bUseDarkTheme) {
 		DarkTheme::ApplyLightCaption(m_hWnd);
 	}
-	ResetMenu();
-	FlyBarSetPos();
+	const bool curDarkMenu = (s.bUseDarkTheme && s.bDarkMenu);
+	if (curDarkMenu != prevDarkMenu) {
+		ResetMenu();
+		if (::IsWindow(m_wndStatusBar.GetSafeHwnd())) {
+			m_wndStatusBar.SetMenu();
+		}
+	} else if (curDarkMenu) {
+		SetColorMenu();
+	}
+	for (const auto& pDockingBar : m_dockingbars) {
+		if (!pDockingBar) {
+			continue;
+		}
+		pDockingBar->m_bUseDarkTheme = (pDockingBar == &m_wndPlaylistBar) ? s.bUseDarkTheme : DarkTheme::IsActive();
+		if (auto* pPlayerBar = dynamic_cast<CPlayerBar*>(pDockingBar)) {
+			pPlayerBar->RefreshDarkTheme();
+		}
+		if (pDockingBar->IsWindowVisible()) {
+			pDockingBar->SendMessageW(WM_NCPAINT, 1, 0);
+			pDockingBar->RedrawWindow(nullptr, nullptr, RDW_ERASE | RDW_INVALIDATE);
+		}
+	}
 	if (::IsWindow(m_wndSeekBar.GetSafeHwnd())) {
 		m_wndSeekBar.SetColor();
-		m_wndSeekBar.Invalidate();
+		m_wndSeekBar.Invalidate(FALSE);
 	}
 	if (::IsWindow(m_wndToolBar.GetSafeHwnd())) {
 		m_wndToolBar.SetColor();
-		m_wndToolBar.Invalidate();
+		m_wndToolBar.Invalidate(FALSE);
 	}
 	if (::IsWindow(m_wndStatusBar.GetSafeHwnd())) {
-		m_wndStatusBar.Invalidate();
+		m_wndStatusBar.Invalidate(FALSE);
 	}
-	RedrawWindow(nullptr, nullptr, RDW_INVALIDATE | RDW_ERASE | RDW_FRAME | RDW_ALLCHILDREN);
+	if (::IsWindow(m_wndFlyBar.GetSafeHwnd()) && m_wndFlyBar.IsWindowVisible()) {
+		m_wndFlyBar.Invalidate(FALSE);
+	}
+	if (::IsWindow(m_wndPlaylistBar.GetSafeHwnd()) && m_wndPlaylistBar.IsWindowVisible()) {
+		m_wndPlaylistBar.Invalidate();
+	}
+	::RedrawWindow(m_hWnd, nullptr, nullptr, RDW_FRAME | RDW_INVALIDATE);
 	s.SaveSettings();
 
 	static constexpr LPCWSTR kThemeLabels[4] = {
@@ -22789,6 +22846,192 @@ void CMainFrame::CleanOrResyncSubtitleFile(bool stripSdh, double srcFps, double 
 	}
 }
 
+void CMainFrame::ImportAndSortExternalPlaylist()
+{
+	CFileDialog openDlg(TRUE, L"m3u8", nullptr, OFN_FILEMUSTEXIST | OFN_HIDEREADONLY,
+		L"Playlists (*.m3u;*.m3u8;*.pls;*.xspf)|*.m3u;*.m3u8;*.pls;*.xspf||", this);
+	if (openDlg.DoModal() != IDOK) {
+		return;
+	}
+	const CStringW inPath = openDlg.GetPathName();
+	HANDLE hFile = ::CreateFileW(inPath, GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+	if (hFile == INVALID_HANDLE_VALUE) {
+		m_OSD.DisplayMessage(OSD_TOPLEFT, L"MPC-PE Playlist Import: Unable to open file", 3000);
+		return;
+	}
+	LARGE_INTEGER fileSize{};
+	const BOOL gotSize = ::GetFileSizeEx(hFile, &fileSize);
+	constexpr LONGLONG kMaxPlaylistReadBytes = 2LL * 1024LL * 1024LL;
+	if (!gotSize || fileSize.QuadPart <= 0 || fileSize.QuadPart > kMaxPlaylistReadBytes) {
+		::CloseHandle(hFile);
+		m_OSD.DisplayMessage(OSD_TOPLEFT, L"MPC-PE Playlist Import: File empty or exceeds 2 MiB limit", 3000);
+		return;
+	}
+	std::string raw(static_cast<size_t>(fileSize.QuadPart), '\0');
+	DWORD bytesRead = 0;
+	const BOOL readOk = ::ReadFile(hFile, raw.data(), static_cast<DWORD>(raw.size()), &bytesRead, nullptr);
+	::CloseHandle(hFile);
+	if (!readOk || bytesRead == 0) {
+		m_OSD.DisplayMessage(OSD_TOPLEFT, L"MPC-PE Playlist Import: Read failed", 3000);
+		return;
+	}
+	raw.resize(bytesRead);
+	if (raw.size() >= 3 && static_cast<unsigned char>(raw[0]) == 0xEF
+		&& static_cast<unsigned char>(raw[1]) == 0xBB && static_cast<unsigned char>(raw[2]) == 0xBF) {
+		raw.erase(0, 3);
+	}
+
+	CStringW ext = inPath.Mid(inPath.ReverseFind(L'.') + 1);
+	ext.MakeLower();
+	const char* fmt = "m3u";
+	if (ext == L"m3u8") {
+		fmt = "m3u8";
+	} else if (ext == L"pls") {
+		fmt = "pls";
+	} else if (ext == L"xspf") {
+		fmt = "xspf";
+	}
+
+	const CStringW ffiPath = GetProgramDir() + L"pe_ffi.dll";
+	HMODULE hPeFfi = ::LoadLibraryExW(ffiPath, nullptr, LOAD_WITH_ALTERED_SEARCH_PATH);
+	if (!hPeFfi) {
+		m_OSD.DisplayMessage(OSD_TOPLEFT, L"MPC-PE Playlist Import: pe_ffi.dll unavailable", 3000);
+		return;
+	}
+	using PePlaylistParseFn = size_t(__cdecl*)(const char*, const char*, int32_t, char*, size_t);
+	auto fn = reinterpret_cast<PePlaylistParseFn>(::GetProcAddress(hPeFfi, "pe_playlist_parse_and_sort_json"));
+	std::string outJson;
+	if (fn) {
+		std::vector<char> buf(512 * 1024, '\0');
+		const size_t n = fn(fmt, raw.c_str(), 1, buf.data(), buf.size());
+		if (n > 0 && n < buf.size()) {
+			outJson.assign(buf.data(), n);
+		}
+	}
+	::FreeLibrary(hPeFfi);
+
+	CStringW baseDir;
+	const int slashPos = inPath.ReverseFind(L'\\');
+	if (slashPos > 0) {
+		baseDir = inPath.Left(slashPos + 1);
+	}
+
+	std::list<CString> items;
+	size_t pos = 0;
+	while (pos < outJson.size()) {
+		const size_t open = outJson.find('{', pos);
+		if (open == std::string::npos) {
+			break;
+		}
+		bool inStr = false;
+		bool escaped = false;
+		size_t close = std::string::npos;
+		for (size_t i = open + 1; i < outJson.size(); ++i) {
+			const char c = outJson[i];
+			if (escaped) {
+				escaped = false;
+				continue;
+			}
+			if (c == '\\' && inStr) {
+				escaped = true;
+				continue;
+			}
+			if (c == '"') {
+				inStr = !inStr;
+				continue;
+			}
+			if (!inStr && c == '}') {
+				close = i;
+				break;
+			}
+		}
+		if (close == std::string::npos) {
+			break;
+		}
+		const std::string obj = outJson.substr(open, close - open + 1);
+		std::string uriUtf8;
+		if (PeExtractJsonStr(obj, "uri", uriUtf8) && !uriUtf8.empty()) {
+			CStringW itemW = PeUtf8ToWide(uriUtf8);
+			itemW.Trim();
+			bool hasControl = false;
+			for (int k = 0; k < itemW.GetLength(); ++k) {
+				if (static_cast<unsigned int>(itemW[k]) < 0x20u) {
+					hasControl = true;
+					break;
+				}
+			}
+			if (!hasControl && !itemW.IsEmpty()) {
+				CStringW lower = itemW;
+				lower.MakeLower();
+				if (lower.Left(8) == L"file:///") {
+					itemW = itemW.Mid(8);
+					itemW.Replace(L'/', L'\\');
+				} else if (lower.Find(L"://") < 0 && itemW.Left(2) != L"\\\\" && !(itemW.GetLength() >= 2 && itemW[1] == L':')) {
+					itemW.Replace(L'/', L'\\');
+					if (!baseDir.IsEmpty()) {
+						itemW = baseDir + itemW;
+					}
+				}
+				items.push_back(itemW);
+			}
+		}
+		pos = close + 1;
+	}
+
+	if (items.empty()) {
+		m_OSD.DisplayMessage(OSD_TOPLEFT, L"MPC-PE Playlist Import: No valid media entries found", 3000);
+		return;
+	}
+
+	m_wndPlaylistBar.Open(items, items.size() > 1);
+	if (!m_wndPlaylistBar.IsWindowVisible()) {
+		ShowControlBarInternal(&m_wndPlaylistBar, TRUE);
+	}
+	CStringW msg;
+	msg.Format(L"MPC-PE: Imported & naturally sorted %zu items from %s", items.size(), GetFileName(inPath).GetString());
+	m_OSD.DisplayMessage(OSD_TOPLEFT, msg, 3500);
+}
+
+void CMainFrame::OnPeToolCommand(UINT nID)
+{
+	switch (nID) {
+	case ID_PE_COMMAND_PALETTE:
+		ShowPeCommandPalette();
+		break;
+	case ID_PE_TOOL_CLIP_AB:
+		ExportLosslessAbClip();
+		break;
+	case ID_PE_TOOL_SUB_SDH:
+		CleanOrResyncSubtitleFile(true, 0.0, 0.0);
+		break;
+	case ID_PE_TOOL_SUB_25_23976:
+		CleanOrResyncSubtitleFile(false, 25.0, 23.976);
+		break;
+	case ID_PE_TOOL_SUB_23976_25:
+		CleanOrResyncSubtitleFile(false, 23.976, 25.0);
+		break;
+	case ID_PE_TOOL_SORT_SERIES:
+		ExecutePePaletteAction(L"playlist.sort_series");
+		break;
+	case ID_PE_TOOL_IMPORT_PLAYLIST:
+		ImportAndSortExternalPlaylist();
+		break;
+	case ID_PE_TOOL_GPU_REPORT:
+		ShowPeGpuCapabilityReport();
+		break;
+	case ID_PE_TOOL_WATCH_LATER:
+		RestoreLocalWatchLaterOnLoad(true);
+		break;
+	case ID_PE_TOOL_OPTIONS:
+		if (CanShowDialog()) {
+			ShowOptions(IDD_PPAGEMPCPE);
+			StartAutoHideCursor();
+		}
+		break;
+	default:
+		break;
+	}
+}
 void CMainFrame::StopPeIpcServer()
 {
 	m_bPeIpcStop.store(true);
@@ -23821,6 +24064,10 @@ void CMainFrame::ExecutePePaletteAction(const CStringW& actionId)
 	if (actionId == L"playlist.sort_series") {
 		const bool sorted = m_wndPlaylistBar.SortNaturalEpisodes();
 		m_OSD.DisplayMessage(OSD_TOPLEFT, sorted ? L"MPC-PE: Playlist sorted naturally (S01E01 -> S01E10)" : L"MPC-PE: Need 2+ items in Basic playlist to sort", 2500);
+		return;
+	}
+	if (actionId == L"playlist.import_sort") {
+		ImportAndSortExternalPlaylist();
 		return;
 	}
 	if (actionId == L"ipc.toggle") {

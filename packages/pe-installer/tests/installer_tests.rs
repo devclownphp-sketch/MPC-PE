@@ -27,3 +27,16 @@ fn validates_install_paths_and_removes_only_managed_entries() {
     assert!(root.join("user_keep.txt").exists());
     let _ = fs::remove_dir_all(&root);
 }
+
+#[test]
+fn refuses_to_overwrite_source_code_repository_directory() {
+    let repo = std::env::temp_dir().join("mpc_pe_installer_repo_guard_test");
+    let _ = fs::remove_dir_all(&repo);
+    fs::create_dir_all(repo.join(".git")).unwrap();
+    fs::write(repo.join("Cargo.toml"), b"[workspace]\n").unwrap();
+    let res = validate_target_dir(&repo);
+    assert!(res.is_err());
+    let err = res.unwrap_err();
+    assert!(err.contains("source repository"));
+    let _ = fs::remove_dir_all(&repo);
+}

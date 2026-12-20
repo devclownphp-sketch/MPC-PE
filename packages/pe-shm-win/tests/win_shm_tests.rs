@@ -62,3 +62,52 @@ fn real_win32_named_shared_memory_round_trip_and_speed() {
     drop(client);
     srv_thread.join().unwrap();
 }
+
+#[cfg(windows)]
+#[test]
+fn real_win32_shm_handles_partial_slab_fills_across_multi_chunk_reads() {
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::thread;
+
+    use pe_shm_bridge::DEFAULT_SHM_SLAB_BYTES;
+    use pe_shm_win::{WinShmClient, WinShmServer};
+
+    let pid = std::process::id();
+    let token = format!("{pid:08x}f0e1d2c3b4a5968778695a4b3c2d1e0f");
+    let logical_size: u64 = 10 * 1024 * 1024;
+    let mut server =
+        WinShmServer::create(&token, logical_size, DEFAULT_SHM_SLAB_BYTES, true).unwrap();
+    let done = Arc::new(AtomicBool::new(false));
+    let done_srv = Arc::clone(&done);
+
+    let srv_thread = thread::spawn(move || {
+        while !done_srv.load(Ordering::Relaxed) {
+            match server.serve_next(50, |off, out| {
+                let take = out.len().min(256 * 1024);
+                for (i, b) in out[..take].iter_mut().enumerate() {
+                    *b = (((off + i as u64) >> 10) & 0xFF) as u8;
+                }
+                Ok(take)
+            }) {
+                Ok(_) => {}
+                Err(_) => break,
+            }
+        }
+    });
+
+    let mut client = WinShmClient::open(&token).unwrap();
+    let mut dst = vec![0u8; 768 * 1024];
+    let (n, hit) = client.read_at(1024 * 1024, &mut dst, 3000).unwrap();
+    assert_eq!(n, 768 * 1024);
+    assert!(!hit);
+    assert_eq!(dst[0], ((1024u64 * 1024) >> 10) as u8);
+    assert_eq!(
+        dst[512 * 1024],
+        (((1024u64 * 1024 + 512 * 1024) >> 10) & 0xFF) as u8
+    );
+
+    done.store(true, Ordering::Relaxed);
+    drop(client);
+    srv_thread.join().unwrap();
+}

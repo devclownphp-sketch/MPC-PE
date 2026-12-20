@@ -20,8 +20,8 @@ mod win_impl {
         OpenFileMappingW, PAGE_READWRITE, UnmapViewOfFile,
     };
     use windows_sys::Win32::System::Threading::{
-        CreateEventW, EVENT_MODIFY_STATE, OpenEventW, SYNCHRONIZATION_SYNCHRONIZE, SetEvent,
-        WaitForMultipleObjects, WaitForSingleObject,
+        CreateEventW, EVENT_MODIFY_STATE, OpenEventW, ResetEvent, SYNCHRONIZATION_SYNCHRONIZE,
+        SetEvent, WaitForMultipleObjects, WaitForSingleObject,
     };
 
     fn to_wide_nul(s: &str) -> Vec<u16> {
@@ -407,9 +407,28 @@ mod win_impl {
             while copied < max_n {
                 let chunk_off = offset + (copied as u64);
                 let chunk_len = (max_n - copied).min(self.slab_capacity);
-                self.next_seq = self.next_seq.wrapping_add(1);
+                let deadline =
+                    std::time::Instant::now() + std::time::Duration::from_millis(timeout_ms as u64);
+                let prev_req = self.atomic_u32(OFF_REQ_SEQ).load(Ordering::Acquire);
+                while self.atomic_u32(OFF_RESP_SEQ).load(Ordering::Acquire) != prev_req {
+                    let cur_flags = self.atomic_u32(OFF_FLAGS).load(Ordering::Acquire);
+                    if (cur_flags & SHM_FLAG_CLOSED) != 0 {
+                        return Err(ShmError::Closed);
+                    }
+                    let rem = deadline
+                        .saturating_duration_since(std::time::Instant::now())
+                        .as_millis() as u32;
+                    if rem == 0 {
+                        return Err(ShmError::Closed);
+                    }
+                    let _ = unsafe { WaitForSingleObject(self.ack_event, rem.min(25)) };
+                }
+                self.next_seq = prev_req.wrapping_add(1);
                 if self.next_seq == 0 {
                     self.next_seq = 1;
+                }
+                unsafe {
+                    ResetEvent(self.ack_event);
                 }
                 self.write_u64(OFF_REQ_OFFSET, chunk_off);
                 self.write_u32(OFF_REQ_LEN, chunk_len as u32);
@@ -419,13 +438,25 @@ mod win_impl {
                     SetEvent(self.req_event);
                 }
 
-                let wait = unsafe { WaitForSingleObject(self.ack_event, timeout_ms) };
-                if wait != WAIT_OBJECT_0 {
-                    return Err(ShmError::Closed);
-                }
-                let got_seq = self.atomic_u32(OFF_RESP_SEQ).load(Ordering::Acquire);
-                if got_seq != self.next_seq {
-                    return Err(ShmError::Closed);
+                loop {
+                    let cur_flags = self.atomic_u32(OFF_FLAGS).load(Ordering::Acquire);
+                    if (cur_flags & SHM_FLAG_CLOSED) != 0 {
+                        return Err(ShmError::Closed);
+                    }
+                    let got_seq = self.atomic_u32(OFF_RESP_SEQ).load(Ordering::Acquire);
+                    if got_seq == self.next_seq {
+                        break;
+                    }
+                    let rem = deadline
+                        .saturating_duration_since(std::time::Instant::now())
+                        .as_millis() as u32;
+                    if rem == 0 {
+                        return Err(ShmError::Closed);
+                    }
+                    let wait = unsafe { WaitForSingleObject(self.ack_event, rem.min(50)) };
+                    if wait != WAIT_OBJECT_0 && wait != WAIT_TIMEOUT {
+                        return Err(ShmError::Closed);
+                    }
                 }
                 let status = self.read_u32(OFF_RESP_STATUS);
                 if status == SHM_STATUS_CLOSED {
@@ -450,9 +481,6 @@ mod win_impl {
                     );
                 }
                 copied += take;
-                if resp_len < chunk_len {
-                    break;
-                }
             }
             Ok((copied, false))
         }

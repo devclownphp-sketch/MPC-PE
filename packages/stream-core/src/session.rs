@@ -616,6 +616,23 @@ impl StreamSession {
         self.inner.playhead_byte.load(Ordering::Relaxed)
     }
 
+    pub fn is_range_cached(&self, start: u64, len: u64) -> bool {
+        if len == 0 {
+            return true;
+        }
+        let Some(total) = self.inner.metadata.content_length.filter(|&v| v > 0) else {
+            return false;
+        };
+        if start >= total {
+            return false;
+        }
+        let effective = len.min(total - start);
+        let end = start.saturating_add(effective.saturating_sub(1));
+        let cache = self.inner.cache.lock().unwrap_or_else(|e| e.into_inner());
+        let csz = cache.chunk_size();
+        cache.is_range_cached(start / csz, end / csz)
+    }
+
     pub fn is_metadata_head_or_tail_offset(&self, start: u64) -> bool {
         let Some(total) = self.inner.metadata.content_length.filter(|&v| v > 0) else {
             return false;

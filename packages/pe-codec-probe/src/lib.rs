@@ -262,7 +262,7 @@ pub fn select_decoder(
         VideoCodecId::Vc1 => (caps.vc1_8bit, "VC-1 D3D11 hardware decode"),
         VideoCodecId::Vvc => (
             caps.vvc_10bit,
-            "VVC/H.266 hardware decode (routes to FFmpeg SW when absent)",
+            "VVC/H.266 hardware decode (routes to vvdec SW when absent)",
         ),
         VideoCodecId::ProRes | VideoCodecId::Dnxhd | VideoCodecId::Ffv1 => (
             false,
@@ -282,10 +282,10 @@ pub fn select_decoder(
             zero_copy_preferred: !profile.interlaced,
         }
     } else {
-        let sw_name = if profile.codec == VideoCodecId::Av1 {
-            "dav1d SW (MT)"
-        } else {
-            "FFmpeg SW (MT)"
+        let sw_name = match profile.codec {
+            VideoCodecId::Av1 => "dav1d SW (MT)",
+            VideoCodecId::Vvc => "vvdec SW (MT)",
+            _ => "FFmpeg SW (MT)",
         };
         DecoderSelection {
             use_hardware: false,

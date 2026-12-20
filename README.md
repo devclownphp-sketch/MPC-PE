@@ -15,14 +15,14 @@ Built on open-source **MPC-BE (`1.9.3`)**, **MPC Video Renderer (`0.11.1.2636`)*
 
 ## Highlights (`1.9.3.1.2`)
 
-- **29-Crate Safe-Rust Engine (`37,472` Lines · `10.44%` Non-`ExtLib` · `69` `pe_ffi.dll` C-ABI Exports · `174/174` Tests):** `26/29` crates strictly `#![forbid(unsafe_code)]`, `0` clippy warnings, `0` `cargo audit` vulnerabilities (`121` deps / `1,663` advisories), and `cargo deny` clean.
+- **29-Crate Safe-Rust Engine (`37,833` Lines · `125` `.rs` Files · `9.62%` Non-`ExtLib` · `69` `pe_ffi.dll` C-ABI Exports · `179/179` Tests):** `26/29` crates strictly `#![forbid(unsafe_code)]`, `0` clippy warnings, `0` `cargo audit` vulnerabilities (`121` deps / `1,663` advisories), and `cargo deny` clean — including automated **Hostile-CDN (`503`/`429`/trickle) / 50-Jump Seek / 1,200-Cycle Memory Soak**, **Multi-Vendor GPU (`AMD`, `NVIDIA`, `Intel`, `Legacy SW`)**, and **All-HDR/DV Color Path** test suites.
 - **Zero-Socket Shared-Memory Streaming for Heavy `20–150 GB` 4K HDR Files:** Multi-worker (`6–12` parallel HTTP/1.1 range workers) streaming engine with `<= 3.2 GiB` upcoming-only RAM cache, `8 MiB` head + `4 MiB` tail (`Cues`/`moov`) pinning, `< 5 ms` pre-loaded RAM seeks, Windows Named Shared-Memory direct `CAsyncFileReader` transport (**`1.71 µs/read` / `307.5 Gbps`** slab reads), `32` WinINet fallback connections, `160 ms` arrow-burst coalescing, `10s–100s` warm hot-start, dual-stream `S/2` pacing, and zero-extraction stored `.zip`/`.rar`/`.iso` streaming.
 - **Redesigned Minimalist UI & 4 WCAG-Verified Rust Themes (`pe-theme` + `pe-ui-nav`):**
   - **4 Cohesive Themes (Zero Light/Dark Clash):** **Black Classic** (OG MPC-BE dark on both player & dialogs), **White Classic** (crisp light with dark SVG vector icons), **Pink Black** (obsidian-rose dark + `#FF5CA8` accent), and **Pink White** (soft pink header gradient + deep plum-ink ≥13:1 AAA contrast).
   - **Compact Bottom Chrome:** Removed dead vertical space under the timeline and centered the compact status bar (`"Playing"` + timer) cleanly with movable live telemetry (**Toolbar Gap** default or **Top-Right FlyBar**).
   - **Keyboard-First `Options (O)`:** Wider `256px` left pane, owner-drawn 2-line minimal search cards (zero text clipping), and full Rust-driven `Up`/`Down`/`Left`/`Right`/`Enter`/`Space`/`Esc` navigation with bounded numeric value stepping & direct clamped entry (`0.1–3600s` seek steps, `0–500ms` delay).
   - **Minimal Media-Only `Ctrl+O`:** All settings consolidated cleanly into `Options (O) → MPC-PE`; `Ctrl+O` focuses strictly on opening/streaming media with a prominent top **`Open File...`** button + 5 focused tabs (`URL / File`, `Queue`, `Not Playable`, `Stream Info`, `Headers`).
-- **Live Audio DSP, HDR Protection & Signed Updates:** Live `AudioSwitcher` 10-band EQ, WSOLA pitch-locked speed (`0.25x–4.0x`), Night-Mode DRC, EBU R128 loudness, ReplayGain, Display-Sync clock ratio, `IMMNotificationClient` audio hot-switch, gapless playlist pre-warm, DXGI/D3D11 GPU decoder probe, HDR/Dolby Vision Profile `5/7/8.1/8.4` truth inspector, `150–300 nit` HDR subtitle brightness cap, 3-page `Shift+I` chain diagnostics, `43`-action `Ctrl+K` palette, smart `--alang`/`--slang` track rules, privacy-safe local Watch-Later resume, bi-directional authenticated loopback IPC, and Ed25519 signed in-place auto-updates (`Help → Check for Updates` / `Ctrl+O → Updates`).
+- **Live Audio DSP, HDR Protection, `MPC-PE` Tools Menu & Signed Updates:** Live `AudioSwitcher` 10-band EQ, WSOLA pitch-locked speed (`0.25x–4.0x`), Night-Mode DRC, EBU R128 loudness, ReplayGain, Display-Sync clock ratio, `IMMNotificationClient` audio hot-switch, gapless playlist pre-warm, DXGI/D3D11 GPU decoder probe, HDR/Dolby Vision Profile `5/7/8.1/8.4` truth inspector, `150–300 nit` HDR subtitle brightness cap, 3-page `Shift+I` chain diagnostics, `44`-action `Ctrl+K` palette, dedicated **`MPC-PE` Tools Menu** (menu bar & right-click: 1-click Lossless A-B Clip, SDH Cleaner, `25↔23.976 fps` Subtitle Resync, Natural Series Sort, **M3U/PLS/XSPF Import & Natural Sort**, GPU Decoder Report, Watch-Later Restore), smart `--alang`/`--slang` track rules, privacy-safe local Watch-Later resume, bi-directional authenticated loopback IPC, and Ed25519 signed in-place auto-updates (`Help → Check for Updates` / `MPC-PE → Check Signed Updates` / `Ctrl+O → Updates`).
 
 ---
 
@@ -88,7 +88,7 @@ Legend: `✅` Full built-in support &nbsp;|&nbsp; `⚠️` Partial / external se
 | Feature | MPC-PE `1.9.3.1.2` | Stock MPC-BE | VLC `3.x` | mpv |
 |---|---|---|---|---|
 | **4 Cohesive WCAG-Verified Themes (`Black/White Classic`, `Pink Black/White`)** | ✅ Rust `pe-theme` (zero clash) | ⚠️ Dark/light dialog mismatch | ⚠️ Unsigned skins | ❌ CLI / OSC only |
-| **Live `Options (O)` Search (2-Line Cards) + `43`-Action `Ctrl+K` Palette** | ✅ Pure-Rust `pe-search` + `pe-palette` | ❌ None | ⚠️ Simple prefs filter | ❌ External script |
+| **Live `Options (O)` Search (2-Line Cards) + `44`-Action `Ctrl+K` & `MPC-PE` Menu** | ✅ Pure-Rust `pe-search` + `pe-palette` | ❌ None | ⚠️ Simple prefs filter | ❌ External script |
 | **Full Arrow-Key Options Navigation & Bounded Clamped Numeric Entry** | ✅ Pure-Rust `pe-ui-nav` | ❌ Tab-only Win32 | ⚠️ Basic Qt focus | ❌ Text config file |
 | **Minimal Media-Only `Ctrl+O` (`Open File...` + Stream + Info)** | ✅ Unified clean opener | ⚠️ Classic Win32 dialogs | ✅ Qt Open Media dialog | ❌ CLI / drag-drop |
 | **Movable Live Stream Telemetry (`Toolbar Gap` / `Top-Right FlyBar`)** | ✅ Live DL / Fwd secs / Ping / UL / Buf | ❌ None | ❌ None | ⚠️ Custom OSC |
@@ -105,7 +105,7 @@ Legend: `✅` Full built-in support &nbsp;|&nbsp; `⚠️` Partial / external se
 
 ### What MPC-PE Has That VLC, mpv, and Stock MPC-BE Don't
 1. **Unmatched Heavy Remote Remux Streaming (`20–150 GB` 4K HDR):** Multi-worker Rust HTTP/1.1 range engine + `<= 3.2 GiB` upcoming-only RAM buffer + `1.71 µs` (`307.5 Gbps`) Named Shared-Memory DirectShow bridge + `< 5 ms` pre-loaded RAM seeks + `160 ms` arrow-burst coalescing — built specifically to eliminate the 5–10s seek freezes common on single-stream players.
-2. **All-in-One Out-of-the-Box Windows Power Setup:** Bundled `MpcVideoRenderer64.ax 0.11.1.2636` + bundled `yt-dlp 2026.12.12` + `43`-action `Ctrl+K` palette + live `Options (O)` search + keyboard-first bounded controls + 4 WCAG-verified themes + live Rust Audio DSP + auto-skip chapters + multi-link scanner — zero external scripts or manual codec packs required.
+2. **All-in-One Out-of-the-Box Windows Power Setup:** Bundled `MpcVideoRenderer64.ax 0.11.1.2636` + bundled `yt-dlp 2026.12.12` + dedicated `MPC-PE` Tools Menu (clip, SDH clean, FPS resync, M3U/PLS/XSPF import & natural sort) + `44`-action `Ctrl+K` palette + live `Options (O)` search + keyboard-first bounded controls + 4 WCAG-verified themes + live Rust Audio DSP + auto-skip chapters + multi-link scanner — zero external scripts or manual codec packs required.
 3. **Security & Privacy Built Into the Engine:** `26/29` safe-Rust crates (`0` CVEs), strict TLS (`webpki-roots`), SSRF private/loopback blocklist, SMB path-traversal blocking, automatic credential redaction, zero signed URL persistence in Watch-Later/MRU, and offline Ed25519 signed in-place auto-updates.
 4. **Stock MPC-BE Speed & Footprint Preserved:** Launches in **`365 ms`** at **`13.58 MB`** idle private RAM (only `+0.19 MB` / `+5 ms` over stock MPC-BE).
 
@@ -132,7 +132,7 @@ Legend: `✅` Full built-in support &nbsp;|&nbsp; `⚠️` Partial / external se
 
 - **Install Portable Build:** Run [install/MPC-PE-Portable-Setup.exe](install/MPC-PE-Portable-Setup.exe) (or `start-player.cmd` for unpacked `dist\windows-x64\mpc-pe64.exe`).
 - **Auto-Updates:** Click **Help → Check for Updates**, **Ctrl+O → Updates**, or **Ctrl+K → Check for Updates** to verify Ed25519-signed stable releases and update in-place automatically.
-- **Full Verified Build (`fmt` + `clippy -D warnings` + `174` tests + `cargo audit` + `cargo deny` + MSVC x64 + Pure-Rust Setup):**
+- **Full Verified Build (`fmt` + `clippy -D warnings` + `179` tests + `cargo audit` + `cargo deny` + MSVC x64 + Pure-Rust Setup):**
   ```powershell
   .\scripts\build-all.ps1
   ```
@@ -144,11 +144,9 @@ Legend: `✅` Full built-in support &nbsp;|&nbsp; `⚠️` Partial / external se
 
 ## Next Goals — Stability, Performance & Roadmap
 
-1. **Immediate (`1.9.3.1.3` — Stability & Real-World Polish):**
-   - Multi-vendor GPU hardware decode & HDR/Dolby Vision validation across AMD Radeon, NVIDIA NVDEC, and Intel Quick Sync.
-   - Deeper playback stability under hostile CDN throttling, rapid live seeking, multi-track switching, and long-session memory soak tests.
-   - Incremental Rust migration of remaining legacy C++ helper paths while keeping zero startup/RAM regressions.
-2. **Mid-Term (`1.9.3.1.x – 1.9.3.2.4` — Engine & Pipeline Refinement):**
-   - Deeper Rust demuxing & zero-copy buffer pipeline optimization, richer GPU shader & color-management diagnostics, and expanded automated end-to-end playback regression suites.
-3. **Long-Term Milestone (`x.x.x.2.5` — Cross-Platform Pure-Rust MPC-PE):**
-   - Unified cross-platform **`MPC-PE`** across **Windows, Linux, Android, and iOS/macOS**, sharing the `29+` `#![forbid(unsafe_code)]` Rust core crates with native GPU rendering and minimal resource footprint.
+1. **Immediate (`1.9.3.1.3` — Real-World Hardware & Pipeline Polish):**
+   - Live physical hardware testing across NVIDIA NVDEC, Intel Quick Sync, and AMD Radeon HDR/Dolby Vision displays alongside real-world multi-hour playback tuning.
+   - Deeper zero-copy demux/decode pipeline optimization and incremental Rust migration of remaining legacy C++ helper paths while preserving zero startup/RAM regressions.
+2. **Long-Term Goal (`x.x.x.2.5` — Cross-Platform MPC-PE):**
+   - Expand **`MPC-PE`** to **Linux, Android, iOS, and macOS** alongside Windows, sharing the safe-Rust core engine (`packages/`) for streaming, codecs/color diagnostics, DSP, subtitles, playlists, security, and updates.
+   - **Implementation Method Decided Later:** The exact cross-platform UI and architecture strategy (**Flutter**, **pure Rust UI**, **native per-platform UI**, or a **hybrid approach**) is intentionally left open as a future goal and will be selected when cross-platform engineering begins.

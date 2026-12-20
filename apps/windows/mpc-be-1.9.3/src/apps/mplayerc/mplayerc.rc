@@ -1896,6 +1896,24 @@ BEGIN
     END
     MENUITEM "&Navigate",                   ID_SUBMENU_NAVIGATE_MAIN
     MENUITEM "F&avorites",                  ID_SUBMENU_FAVORITES_MAIN
+    POPUP "&MPC-PE"
+    BEGIN
+        MENUITEM "Open Media && &Stream...\tCtrl+O", ID_FILE_OPENSTREAM
+        MENUITEM "Command &Palette...\tCtrl+K", ID_PE_COMMAND_PALETTE
+        MENUITEM SEPARATOR
+        MENUITEM "Export Lossless A-B &Clip...", ID_PE_TOOL_CLIP_AB
+        MENUITEM "Subtitles: Clean [&SDH] Tags...", ID_PE_TOOL_SUB_SDH
+        MENUITEM "Subtitles: Resync 25 -> 23.976 fps...", ID_PE_TOOL_SUB_25_23976
+        MENUITEM "Subtitles: Resync 23.976 -> 25 fps...", ID_PE_TOOL_SUB_23976_25
+        MENUITEM SEPARATOR
+        MENUITEM "Playlist: Sort Series &Naturally", ID_PE_TOOL_SORT_SERIES
+        MENUITEM "Playlist: &Import && Sort M3U/PLS/XSPF...", ID_PE_TOOL_IMPORT_PLAYLIST
+        MENUITEM SEPARATOR
+        MENUITEM "&GPU Hardware Decoder Report...", ID_PE_TOOL_GPU_REPORT
+        MENUITEM "&Restore Local Watch-Later State", ID_PE_TOOL_WATCH_LATER
+        MENUITEM "MPC-PE &Settings...\tO",      ID_PE_TOOL_OPTIONS
+        MENUITEM "Check Signed &Updates...",    ID_HELP_CHECKFORUPDATE
+    END
     POPUP "&Help"
     BEGIN
         MENUITEM "&Home Page",                  ID_HELP_HOMEPAGE
@@ -2152,6 +2170,24 @@ BEGIN
         END
         MENUITEM "&Navigate",                   ID_SUBMENU_NAVIGATE
         MENUITEM "Favo&rites",                  ID_SUBMENU_FAVORITES
+        POPUP "&MPC-PE"
+        BEGIN
+            MENUITEM "Open Media && &Stream...\tCtrl+O", ID_FILE_OPENSTREAM
+            MENUITEM "Command &Palette...\tCtrl+K", ID_PE_COMMAND_PALETTE
+            MENUITEM SEPARATOR
+            MENUITEM "Export Lossless A-B &Clip...", ID_PE_TOOL_CLIP_AB
+            MENUITEM "Subtitles: Clean [&SDH] Tags...", ID_PE_TOOL_SUB_SDH
+            MENUITEM "Subtitles: Resync 25 -> 23.976 fps...", ID_PE_TOOL_SUB_25_23976
+            MENUITEM "Subtitles: Resync 23.976 -> 25 fps...", ID_PE_TOOL_SUB_23976_25
+            MENUITEM SEPARATOR
+            MENUITEM "Playlist: Sort Series &Naturally", ID_PE_TOOL_SORT_SERIES
+            MENUITEM "Playlist: &Import && Sort M3U/PLS/XSPF...", ID_PE_TOOL_IMPORT_PLAYLIST
+            MENUITEM SEPARATOR
+            MENUITEM "&GPU Hardware Decoder Report...", ID_PE_TOOL_GPU_REPORT
+            MENUITEM "&Restore Local Watch-Later State", ID_PE_TOOL_WATCH_LATER
+            MENUITEM "MPC-PE &Settings...\tO",      ID_PE_TOOL_OPTIONS
+            MENUITEM "Check Signed &Updates...",    ID_HELP_CHECKFORUPDATE
+        END
         POPUP "&Help"
         BEGIN
             MENUITEM "&Home Page",                  ID_HELP_HOMEPAGE

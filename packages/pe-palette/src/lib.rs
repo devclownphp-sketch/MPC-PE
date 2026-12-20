@@ -244,6 +244,13 @@ pub fn default_palette_actions() -> Vec<PaletteAction> {
             "playlist sort natural episode series season order anime",
         ),
         PaletteAction::new(
+            "playlist.import_sort",
+            "Playlist",
+            "Import & Natural-Sort M3U / PLS / XSPF Playlist...",
+            "",
+            "playlist import m3u m3u8 pls xspf load sort episode natural",
+        ),
+        PaletteAction::new(
             "ipc.toggle",
             "Tools",
             "Toggle Loopback JSON-RPC Server",

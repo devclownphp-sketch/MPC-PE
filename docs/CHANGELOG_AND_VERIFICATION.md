@@ -10,7 +10,7 @@
 
 | Release | Tag | Date | Upstream Base | Summary |
 |---|---|---|---|---|
-| **MPC-PE 1.9.3.1.2 (Pink Edition)** | `1.9.3.1.2` | 2026-12-20 | `1.9.3` | Full **MPC-PE** brand & binary (`mpc-pe64.exe`, `MPC-PE-Portable-Setup.exe`), **29** safe-Rust crates (`69` `pe_ffi.dll` exports), **4 cohesive WCAG-verified themes** (`Black Classic`, `White Classic`, `Pink Black`, `Pink White`), minimalist `Options (O)` with 2-line search cards & full arrow-key navigation, minimal media-only `Ctrl+O` (`Open File...` + 5 tabs), compact timeline/status bar, Windows Named Shared-Memory DirectShow streaming (`1.71 µs` / `307.5 Gbps`), `SMB2/3`/`RTSP`/`RTMP`/`SRT`/`FTP`/`SFTP` & zero-extract `.zip`/`.rar`/`.iso` streaming, live Rust Audio DSP (10-band EQ, WSOLA pitch-locked speed, Night DRC, EBU R128, ReplayGain, Display-Sync, audio hot-switch, gapless pre-warm), DXGI/D3D11 GPU probe, HDR/DV truth inspector + `150–300 nit` HDR subtitle brightness cap, 3-page `Shift+I`, `43`-action `Ctrl+K`, smart track rules, local Watch-Later resume, authenticated loopback JSON-RPC IPC, pure-Rust portable installer, and Ed25519 signed in-place auto-updater |
+| **MPC-PE 1.9.3.1.2 (Pink Edition)** | `1.9.3.1.2` | 2026-12-20 | `1.9.3` | Full **MPC-PE** brand & binary (`mpc-pe64.exe`, `MPC-PE-Portable-Setup.exe`), **29** safe-Rust crates (`69` `pe_ffi.dll` exports, `181/181` tests), **4 cohesive WCAG-verified themes** (`Black Classic`, `White Classic`, `Pink Black`, `Pink White`) with zero-interruption live stream switching, minimalist `Options (O)` with 2-line search cards & full arrow-key navigation, minimal media-only `Ctrl+O` (`Open File...` + 5 tabs), dedicated **`MPC-PE` Tools Menu** (Lossless A-B Clip, SDH Clean, FPS Resync, M3U/PLS/XSPF Import & Natural Sort, GPU Report, Watch-Later), compact timeline/status bar, Windows Named Shared-Memory DirectShow streaming (`1.71 µs` / `307.5 Gbps`) with fast uncached seeks & arrow-seek EOF guards, `SMB2/3`/`RTSP`/`RTMP`/`SRT`/`FTP`/`SFTP` & zero-extract `.zip`/`.rar`/`.iso` streaming, live cached-pointer Rust Audio DSP (10-band EQ, WSOLA pitch-locked speed, Night DRC, EBU R128, ReplayGain, Display-Sync, audio hot-switch, gapless pre-warm), DXGI/D3D11 GPU probe, HDR/DV truth inspector + `150–300 nit` HDR subtitle brightness cap, 3-page `Shift+I`, `44`-action `Ctrl+K`, smart track rules, local Watch-Later resume, authenticated loopback JSON-RPC IPC, app-isolated pure-Rust portable installer, and Ed25519 signed in-place auto-updater |
 | **MPC-PE 1.9.3.1.1** | `1.9.3.1.1` | 2026-12-18 | `1.9.3` | Initial public release: multi-worker Rust streaming engine (`stream-core`), bundled `MPCVR 0.11.1` + `EVR` fallback, `200 OK` sequential streaming, `10s–100s` hot-start, `S/2` dual-stream pacing, portable installer |
 
 ---
@@ -20,7 +20,7 @@
 
 **Rebrand & 29-Crate Safe-Rust Engine**
 - Rebranded player, registry, logs, and installer cleanly to **MPC-PE (Pink Edition)** (`mpc-pe64.exe`, `MPC-PE-Portable-Setup.exe`, `Software\MPC-PE`, `logs\mpc-pe.log`).
-- Expanded the pure-Rust workspace to **29 crates** (`26/29` `#![forbid(unsafe_code)]`, `37,472` lines / `10.44%` non-`ExtLib`, `69` `pe_ffi.dll` C-ABI exports, `174/174` tests, `0` vulnerabilities).
+- Expanded the pure-Rust workspace to **29 crates** (`26/29` `#![forbid(unsafe_code)]`, `37,833+` lines / `125` `.rs` files, `69` `pe_ffi.dll` C-ABI exports, `181/181` tests including hostile-CDN/50-seek/1,200-cycle soak, SHM multi-chunk/partial-slab, source-repo guard, and multi-vendor AMD/NVIDIA/Intel GPU + HDR/DV color matrices, `0` vulnerabilities).
 
 **Minimalist UI, 4 Cohesive Themes & Keyboard-First Controls**
 - Added **4 WCAG-verified Rust themes** (`packages/pe-theme`) shared seamlessly across both the main player and every dialog (eliminating light/dark clashes): **Black Classic** (OG dark), **White Classic** (OG light with dark SVG icons), **Pink Black** (obsidian-rose dark + `#FF5CA8` accent), and **Pink White** (soft pink gradient + deep plum-ink contrast + plum SVG icons), with instant live repaint inside open `Options (O)` windows and matched Win11 titlebars.
@@ -36,17 +36,24 @@
 **Audio DSP, HDR Protection, Diagnostics & Power QoL**
 - Wired live Rust Audio DSP inside `CAudioSwitcherFilter`: **10-band EQ presets**, **WSOLA pitch-locked speed (`0.25x–4.0x`)**, **Night-Mode DRC**, **EBU R128 loudness**, **ReplayGain**, **Display-Sync clock ratio**, `IMMNotificationClient` automatic audio-device hot-switch, and 256 KiB async gapless local playlist pre-warming.
 - Added live **DXGI/D3D11 GPU Hardware Decoder Probe**, **HDR10 / HLG / HDR10+ / Dolby Vision Profile `5/7/8.1/8.4` Truth Inspector**, and live **HDR Subtitle Brightness Cap (`Off` / `150–300 nits` PQ OETF)** alongside bundled `MpcVideoRenderer64.ax 0.11.1.2636` + `EVR` fallback and active `vvdec 3.2.1` (H.266/VVC) + `dav1d 7.0.0` (AV1).
-- Added **3-Page `Shift+I` Live Chain Diagnostics**, **`43`-Action `Ctrl+K` Command Palette**, **Smart Auto-Profiles** & 1-click HLSL presets, **Auto-Skip Intro/OP/ED/Recap/Credits**, **Smart `--alang`/`--slang` Track Rules**, **SDH Subtitle Cleaner & FPS Resync**, **Lossless Keyframe Clip Planner**, **Natural `S01E01` Series Sorter**, **Privacy-Safe Local Watch-Later Resume** (never saves URLs), and **Bi-Directional Authenticated Loopback JSON-RPC IPC**.
+- Added **3-Page `Shift+I` Live Chain Diagnostics**, **`44`-Action `Ctrl+K` Command Palette**, dedicated **`MPC-PE` Tools Menu** (menu bar & right-click), **Smart Auto-Profiles** & 1-click HLSL presets, **Auto-Skip Intro/OP/ED/Recap/Credits**, **Smart `--alang`/`--slang` Track Rules**, **SDH Subtitle Cleaner & `25↔23.976 fps` Resync**, **Lossless Keyframe Clip Planner**, **Natural `S01E01` Series Sorter & M3U/PLS/XSPF Importer**, **Privacy-Safe Local Watch-Later Resume** (never saves URLs), and **Bi-Directional Authenticated Loopback JSON-RPC IPC**.
 
 **Pure-Rust Installer, Security & Signed Auto-Updater**
 - Replaced the legacy installer with a 100% pure-Rust portable setup (`packages/pe-installer-win`, `0` `cmd.exe` calls) with `--silent`, `--wait-pid`, `--relaunch`, `--register`, and `--uninstall`.
 - Added an **Ed25519 cryptographically signed in-place auto-updater** (`Help → Check for Updates` / `Ctrl+O → Updates` / `Ctrl+K → Check for Updates`) verifying manifest signatures + SHA-256 checksums before updating and restarting cleanly.
 
+**Fixes & Optimizations (Included in `1.9.3.1.2`)**
+- Hardened Shared-Memory (`SHM`) seeking and shutdown: fixed `IsURL()` / `512 KiB` splitter cache recognition for `SourceType::SHM` (preventing Matroska full-stream reindexing and subtitle-cue scan stalls), eliminated the post-abort stale-ack race in `ShmSyncRead` / `WinShmClient`, switched uncached SHM misses to fast `512 KiB` fills while keeping `4 MiB` zero-syscall RAM hits, and made `/control/stop` exit in `< 20 ms`.
+- Guarded arrow-key and keyframe seeks against jumping to EOF or accidentally triggering end-of-movie (`EC_COMPLETE`) on sparse-cue MKV streams, and synchronized `Options (O) → MPC-PE` with `Miscellaneous` and `Interface` tabs so settings never overwrite each other.
+- Made live theme switching (`Black Classic`, `White Classic`, `Pink Black`, `Pink White`) strictly chrome-only with diff-based `Options (O)` Apply — eliminating video surface resets, subtitle flushes, and stream interruptions during active playback.
+- Cached `pe_ffi.dll` Audio DSP function pointers and dirty-flagged filter parameter updates inside `AudioSwitcher`, eliminating per-buffer `GetProcAddress` and biquad recomputation overhead.
+- Hardened `pe-installer-win` in-place auto-updates with locked-DLL safe staging (`MPCBEShellExt64.dll` / `pe_ffi.dll` / `MpcVideoRenderer64.ax`) and a strict guard refusing source repository directories (`.git` + `Cargo.toml`) so updates only ever touch the installed app folder.
+
 **Verified Release Checksums (`1.9.3.1.2`)**
-- `MPC-PE-Portable-Setup.exe` (`38,387,200` B): `4A971BB975CE90C544E50A19C071449C8743C4F8AE520D9156D20413C58AC06A`
-- `mpc-pe64.exe` (`34,868,736` B): `52D101745A7516A2D94F0EFE88C90867CEB82CBBF1FDA0363D269A9CB415221F`
-- `stream-core.exe` (`2,472,960` B): `220D03256329FDDFBED6C4AD0651195214EB523C3F59619A2C84EC6C4E1D5E19`
-- `pe_ffi.dll` (`836,096` B): `94B0B7A4C697BF798F8AFA746E6B81A51014D11E00B9D9A86C01BB47D82CB9BD`
+- `MPC-PE-Portable-Setup.exe` (`38,392,320` B): `C199BF8A67F1A0D67D0F9786A125CC70D9F6E05E84581E494C8B5F0147C1A8B1`
+- `mpc-pe64.exe` (`34,880,512` B): `69253840274AEA5EBCC78414229F6D54D3B3BD521CC0CA54A7D6A0A012EC115D`
+- `stream-core.exe` (`2,480,128` B): `86A3E6C83ED85F8113A09338CE72DB7731D3D19DD600FB61ED5E86BB2C128ACB`
+- `pe_ffi.dll` (`836,608` B): `BBDB2B07B56D47F6BD39B47A20B33D1005F0283C86B9F30091F5082FC1440181`
 - `MpcVideoRenderer64.ax` (`1,128,960` B, `0.11.1.2636`): `7D93EE392053F956EDACC5EC00E6A58B8424F9EA19B6F883A1CFED683AC8AA04`
 - `yt-dlp.exe` (`23,676,803` B, `2026.12.12`): `4ECF269CF8D492DF9A1E5C8B52658A2B531BB18CB7739045229707FA3D8C76B6`
 - `MPCBEShellExt64.dll` (`187,904` B): `E9E006DBE6EDB78B316038EB39F93A5E257078A133D4329DB3488EAD39C828F2`

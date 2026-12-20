@@ -1000,6 +1000,7 @@ public:
 	bool SetActiveStreamQuality(const CStringW& mode);
 	void ExportLosslessAbClip();
 	void CleanOrResyncSubtitleFile(bool stripSdh, double srcFps, double dstFps);
+	void ImportAndSortExternalPlaylist();
 	void SyncPeIpcServerState();
 	void StopPeIpcServer();
 	void PushPeIpcStatusUpdate();
@@ -1020,6 +1021,7 @@ public:
 	afx_msg void OnFileOpenMedia();
 	afx_msg void OnFileOpenStream();
 	afx_msg void OnStreamQueueNext();
+	afx_msg void OnPeToolCommand(UINT nID);
 	afx_msg void OnUpdateFileOpen(CCmdUI* pCmdUI);
 	LRESULT OnOpenStreamQueueDlg(WPARAM wParam, LPARAM lParam);
 
