@@ -610,6 +610,134 @@ void CPlaylist::SortByPath()
 	}
 }
 
+bool CPlayerPlaylistBar::SortNaturalEpisodes()
+{
+	auto& curTab = GetCurTab();
+	if (curTab.type != PL_BASIC || curPlayList.GetCount() < 2) {
+		return false;
+	}
+
+	std::vector<std::pair<CStringW, POSITION>> original;
+	original.reserve(curPlayList.GetCount());
+	std::string m3u = "#EXTM3U\n";
+	POSITION pos = curPlayList.GetHeadPosition();
+	while (pos) {
+		CStringW pathW = curPlayList.GetAt(pos).m_fi.GetPath();
+		if (pathW.IsEmpty()) {
+			pathW = curPlayList.GetAt(pos).GetLabel();
+		}
+		original.emplace_back(pathW, pos);
+		const int needed = ::WideCharToMultiByte(CP_UTF8, 0, pathW.GetString(), pathW.GetLength(), nullptr, 0, nullptr, nullptr);
+		if (needed > 0) {
+			std::string u(static_cast<size_t>(needed), '\0');
+			::WideCharToMultiByte(CP_UTF8, 0, pathW.GetString(), pathW.GetLength(), u.data(), needed, nullptr, nullptr);
+			for (char& ch : u) {
+				if (ch == '\r' || ch == '\n') {
+					ch = ' ';
+				}
+			}
+			m3u += u;
+			m3u.push_back('\n');
+		}
+		curPlayList.GetNext(pos);
+	}
+
+	const CStringW ffiPath = GetProgramDir() + L"pe_ffi.dll";
+	HMODULE hPeFfi = ::LoadLibraryExW(ffiPath, nullptr, LOAD_WITH_ALTERED_SEARCH_PATH);
+	if (!hPeFfi) {
+		curPlayList.SortByName();
+		SetupList();
+		SavePlaylist();
+		EnsureVisible(curPlayList.GetPos(), true);
+		return true;
+	}
+
+	using PeSortFn = size_t(__cdecl*)(const char*, const char*, int32_t, char*, size_t);
+	auto fn = reinterpret_cast<PeSortFn>(::GetProcAddress(hPeFfi, "pe_playlist_parse_and_sort_json"));
+	std::vector<CStringW> sortedUris;
+	if (fn) {
+		std::vector<char> out(256 * 1024, '\0');
+		const size_t n = fn("m3u", m3u.c_str(), 1, out.data(), out.size());
+		if (n > 2) {
+			const size_t bounded = (n < out.size()) ? n : (out.size() - 1);
+			const std::string json(out.data(), bounded);
+			size_t scan = 0;
+			const std::string key = "\"uri\":\"";
+			while (scan < json.size()) {
+				const size_t kpos = json.find(key, scan);
+				if (kpos == std::string::npos) {
+					break;
+				}
+				size_t i = kpos + key.size();
+				std::string val;
+				while (i < json.size()) {
+					const char c = json[i++];
+					if (c == '"') {
+						break;
+					}
+					if (c == '\\' && i < json.size()) {
+						const char esc = json[i++];
+						switch (esc) {
+						case '"':  val.push_back('"'); break;
+						case '\\': val.push_back('\\'); break;
+						case '/':  val.push_back('/'); break;
+						default:   val.push_back(esc); break;
+						}
+					} else {
+						val.push_back(c);
+					}
+				}
+				const int wlen = ::MultiByteToWideChar(CP_UTF8, 0, val.data(), static_cast<int>(val.size()), nullptr, 0);
+				if (wlen > 0) {
+					CStringW w;
+					LPWSTR wbuf = w.GetBuffer(wlen);
+					::MultiByteToWideChar(CP_UTF8, 0, val.data(), static_cast<int>(val.size()), wbuf, wlen);
+					w.ReleaseBuffer(wlen);
+					sortedUris.push_back(std::move(w));
+				}
+				scan = i;
+			}
+		}
+	}
+	::FreeLibrary(hPeFfi);
+
+	if (sortedUris.size() == original.size()) {
+		std::vector<bool> used(original.size(), false);
+		std::vector<POSITION> orderedPos;
+		orderedPos.reserve(original.size());
+		for (const auto& uri : sortedUris) {
+			for (size_t j = 0; j < original.size(); ++j) {
+				if (!used[j] && original[j].first == uri) {
+					used[j] = true;
+					orderedPos.push_back(original[j].second);
+					break;
+				}
+			}
+		}
+		for (size_t j = 0; j < original.size(); ++j) {
+			if (!used[j]) {
+				orderedPos.push_back(original[j].second);
+			}
+		}
+		POSITION activePos = curPlayList.GetPos();
+		for (POSITION p : orderedPos) {
+			curPlayList.AddTail(curPlayList.GetAt(p));
+			curPlayList.CList<CPlaylistItem>::RemoveAt(p);
+			if (activePos == p) {
+				activePos = curPlayList.GetTailPosition();
+				curPlayList.SetPos(activePos);
+			}
+		}
+	} else {
+		curPlayList.SortByName();
+	}
+
+	SetupList();
+	SavePlaylist();
+	EnsureVisible(curPlayList.GetPos(), true);
+	return true;
+}
+
 struct plsort_t {
 	UINT n;
 	POSITION pos;
@@ -3585,6 +3713,7 @@ void CPlayerPlaylistBar::OnContextMenu(CWnd* /*pWnd*/, CPoint p)
 		M_SAVEAS,
 		M_SORTBYNAME,
 		M_SORTBYPATH,
+		M_SORTBYEPISODE,
 		M_SORTBYDATE,
 		M_SORTBYDATECREATED,
 		M_SORTBYSIZE,
@@ -3646,6 +3775,7 @@ void CPlayerPlaylistBar::OnContextMenu(CWnd* /*pWnd*/, CPoint p)
 		submenu2.CreatePopupMenu();
 		submenu2.AppendMenuW(MF_STRING | MF_ENABLED, M_SORTBYNAME, ResStr(IDS_PLAYLIST_SORTBYLABEL));
 		submenu2.AppendMenuW(MF_STRING | MF_ENABLED, M_SORTBYPATH, ResStr(IDS_PLAYLIST_SORTBYPATH));
+		submenu2.AppendMenuW(MF_STRING | MF_ENABLED, M_SORTBYEPISODE, L"Sort by Episode (S01E01 -> S01E10)");
 		submenu2.AppendMenuW(MF_STRING | MF_ENABLED, M_SORTREVERSE, ResStr(IDS_PLAYLIST_SORTREVERSE));
 		m.AppendMenuW(MF_STRING | MF_POPUP | (curPlayList.GetCount() ? MF_ENABLED : (MF_DISABLED | MF_GRAYED)), (UINT_PTR)submenu2.Detach(), ResStr(IDS_PLAYLIST_SORT));
 		m.AppendMenuW(MF_STRING | (curPlayList.GetCount() ? MF_ENABLED : (MF_DISABLED | MF_GRAYED)), M_RANDOMIZE, ResStr(IDS_PLAYLIST_RANDOMIZE));
@@ -3763,6 +3893,9 @@ void CPlayerPlaylistBar::OnContextMenu(CWnd* /*pWnd*/, CPoint p)
 				SavePlaylist();
 				EnsureVisible(curPlayList.GetPos(), true);
 			}
+			break;
+		case M_SORTBYEPISODE:
+			SortNaturalEpisodes();
 			break;
 		case M_SORTBYDATE:
 			if (curTab.type == PL_EXPLORER) {

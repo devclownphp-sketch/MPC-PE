@@ -1,0 +1,13 @@
+[package]
+name = "pe-demux-mp4"
+version = "0.1.0"
+edition = "2024"
+license = "GPL-3.0-only"
+description = "Pure-Rust ISOBMFF/MP4/MOV box, track, and chunk-table reader for MPC-PE (Pink Edition)"
+
+[lib]
+name = "pe_demux_mp4"
+path = "src/lib.rs"
+
+[dependencies]
+pe-types = { path = "../pe-types" }

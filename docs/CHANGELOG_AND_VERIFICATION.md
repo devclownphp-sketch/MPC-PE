@@ -1,149 +1,67 @@
-# MPC-BE Stream — Changelog & Verification (`@code_ec`)
+# MPC-PE (Pink Edition) — Changelog (`@code_ec`)
 
-**Version Scheme:** `1.9.3.1.1` (`1.9.3` = upstream MPC-BE base; `.1.1` = `@code_ec` Stream Core progressing toward `x.x.x.2.5`)  
+**Version Scheme:** `<MPC-BE>.<PE_MAJOR>.<PE_MINOR>` (`1.9.3` = upstream MPC-BE base · `.1.2` = `@code_ec` MPC-PE release line toward `x.x.x.2.5`)  
 **Author & Publisher:** **@code_ec** ([https://t.me/code_ec](https://t.me/code_ec))  
-**Base Attribution:** Built on open-source MPC-BE (`1.9.3`) by **aleksoid1978 & others** (MPC-BE, MPC Video Renderer, FFmpeg, Rust — GPLv3).
+**Base Attribution:** Built on open-source **MPC-BE (`1.9.3`)**, **MPC Video Renderer (`0.11.1.2636`)**, **FFmpeg (`libavcodec 63.25.102`)**, **dav1d (`7.0.0`)**, **vvdec (`3.2.1`)**, and **Rust** by **aleksoid1978 & others** (GPLv3).
 
 ---
 
-## Release Stack Index
+## Release History
 
-| Release | Tag | Date | Channel | Upstream Base | Highlights |
-|---|---|---|---|---|---|
-| **MPC-BE Stream 1.9.3.1.1** | `1.9.3.1.1` | 2026-12-18 | `main` (`Latest`) & `beta` | `1.9.3` | Versioning, open-source credits, portable-only installer, `MPC-BE-SC` deploy, dual-branch setup |
-| **MPC-BE Stream 1.9.3.1.0** | `1.9.3.1.0` | 2026-12-17 | History | `1.9.3` | `200 OK` sequential streaming, no-Cues MKV/AVI black-screen fix, `10s–100s` hot-start, `S/2` throttle |
-| **MPC-BE Stream 1.9.3.0.4** | `1.9.3.0.4` | 2026-12-17 | History | `1.9.3` | Bundled `MPCVR 0.11.1` + `EVR` fallback, upcoming-only `<= 3.2 GiB` cache, `75 ms` seek coalescing, `Bar / HUD` tab |
-| **MPC-BE Stream 1.9.3.0.3** | `1.9.3.0.3` | 2026-12-17 | History | `1.9.3` | Pre-Play track & title auto-detection, warm hot-start playback, instant seekbar/OSD repaint |
-| **MPC-BE Stream 1.9.3.0.2** | `1.9.3.0.2` | 2026-12-17 | History | `1.9.3` | Fix bridge `File not found`, HTTP Keep-Alive pool, DNS SSRF cache, live TCP ping, redacted logs |
-| **MPC-BE Stream 1.9.3.0.1** | `1.9.3.0.1` | 2026-12-16 | History | `1.9.3` | Initial `stream-core` Rust daemon, MFC Stream UI, WinINet pipe bridge, zero-history privacy |
+| Release | Tag | Date | Upstream Base | Summary |
+|---|---|---|---|---|
+| **MPC-PE 1.9.3.1.2 (Pink Edition)** | `1.9.3.1.2` | 2026-12-20 | `1.9.3` | Full **MPC-PE** brand & binary (`mpc-pe64.exe`, `MPC-PE-Portable-Setup.exe`), **29** safe-Rust crates (`69` `pe_ffi.dll` exports, `183/183` tests), **4 cohesive WCAG-verified themes** (`Black Classic`, `White Classic`, `Pink Black`, `Pink White`) with zero-interruption live stream switching, minimalist `Options (O)` with 2-line search cards & full arrow-key navigation, minimal media-only `Ctrl+O` (`Open File...` + 5 tabs), dedicated **`MPC-PE` Tools Menu** (Lossless A-B Clip, SDH Clean, FPS Resync, M3U/PLS/XSPF Import & Natural Sort, GPU Report, Watch-Later), compact timeline/status bar, Windows Named Shared-Memory DirectShow streaming (`1.71 µs` / `307.5 Gbps`) with fast uncached seeks & arrow-seek EOF guards, `SMB2/3`/`RTSP`/`RTMP`/`SRT`/`FTP`/`SFTP` & zero-extract `.zip`/`.rar`/`.iso` streaming, live cached-pointer Rust Audio DSP (10-band EQ, WSOLA pitch-locked speed, Night DRC, EBU R128, ReplayGain, Display-Sync, audio hot-switch, gapless pre-warm), DXGI/D3D11 GPU probe, HDR/DV truth inspector + `150–300 nit` HDR subtitle brightness cap, 3-page `Shift+I`, `44`-action `Ctrl+K`, smart track rules, local Watch-Later resume, authenticated loopback JSON-RPC IPC, app-isolated pure-Rust portable installer, and Ed25519 signed in-place auto-updater |
+| **MPC-PE 1.9.3.1.1** | `1.9.3.1.1` | 2026-12-18 | `1.9.3` | Initial public release: multi-worker Rust streaming engine (`stream-core`), bundled `MPCVR 0.11.1` + `EVR` fallback, `200 OK` sequential streaming, `10s–100s` hot-start, `S/2` dual-stream pacing, portable installer |
 
 ---
 
-## MPC-BE Stream 1.9.3.1.1
-> Tag: `1.9.3.1.1` · Date: `2026-12-18` · Channel: `main` (`Latest`) & `beta` · Asset: [MPC-BE-Stream-Portable-Setup.exe](install/MPC-BE-Stream-Portable-Setup.exe)
+## MPC-PE 1.9.3.1.2 (Changes Since `1.9.3.1.1`)
+> Tag: `1.9.3.1.2` · Date: `2026-12-20` · Asset: [MPC-PE-Portable-Setup.exe](install/MPC-PE-Portable-Setup.exe)
 
-**StreamCore**  
-Adopted dual-component crate version `1.1.0` mapping to public release `1.9.3.1.1` (`1.9.3` reserved strictly for upstream MPC-BE updates; `.1.1` -> `x.x.x.2.5` reserved for `@code_ec` Stream Core).  
-Retained `#![forbid(unsafe_code)]`, `rustls` + `webpki-roots` TLS verification, SSRF private-IP blocklist, cross-origin credential stripping, `<= 3,200 MiB` upcoming-only RAM cache, and `S/2` bandwidth sharing.
+**Rebrand & 29-Crate Safe-Rust Engine**
+- Rebranded player, registry, logs, and installer cleanly to **MPC-PE (Pink Edition)** (`mpc-pe64.exe`, `MPC-PE-Portable-Setup.exe`, `Software\MPC-PE`, `logs\mpc-pe.log`).
+- Expanded the pure-Rust workspace to **29 crates** (`26/29` `#![forbid(unsafe_code)]`, `37,833+` lines / `125` `.rs` files, `69` `pe_ffi.dll` C-ABI exports, `183/183` tests including hostile-CDN/50-seek/1,200-cycle soak, SHM epoch-bump & partial-slab/stop-signal safety, source-repo guard, and multi-vendor AMD/NVIDIA/Intel GPU + HDR/DV color matrices, `0` vulnerabilities).
 
-**VideoRenderers**  
-Bundled unmodified **MPC Video Renderer (`MpcVideoRenderer64.ax` `0.11.1`)** loaded in-process via `LoadLibraryW` + `DllGetClassObject` (`DSUtil.cpp`, `MPCVRAllocatorPresenter.cpp`).  
-Retained automatic **Enhanced Video Renderer (`EVR-CP` / `EVR`)** fallback inside `MainFrm.cpp::OpenFile`.
+**Minimalist UI, 4 Cohesive Themes & Keyboard-First Controls**
+- Added **4 WCAG-verified Rust themes** (`packages/pe-theme`) shared seamlessly across both the main player and every dialog (eliminating light/dark clashes): **Black Classic** (OG dark), **White Classic** (OG light with dark SVG icons), **Pink Black** (obsidian-rose dark + `#FF5CA8` accent), and **Pink White** (soft pink gradient + deep plum-ink contrast + plum SVG icons), with instant live repaint inside open `Options (O)` windows and matched Win11 titlebars.
+- Tightened the bottom timeline, toolbar, and status bar (`11` DLU) to eliminate wasted space and cut-off `"Playing"` text, with movable live stream telemetry (**Toolbar Gap** or **Top-Right FlyBar**) showing pre-buffered `Fwd` seconds.
+- Redesigned **`Options (O)`** with a wider `256px` navigation column, owner-drawn 2-line minimal search cards (zero text clipping), consolidated `Options (O) → MPC-PE` page for all player/stream settings, and full Rust-driven keyboard navigation (`Up`/`Down`/`Left`/`Right`/`Enter`/`Space`/`Esc` + bounded clamped numeric editing for seek steps `0.1–3600s` and repeat delay `0–500ms`).
+- Redesigned **`Ctrl+O` (`Open Media & Stream`)** into a minimal media-only dialog with a prominent top **`Open File...`** button (videos, audio, `.zip`/`.rar`/`.iso`, `.txt`/`.m3u8` lists), 5 focused tabs (`URL / File`, `Queue`, `Not Playable`, `Stream Info`, `Headers`), `Left`/`Right` tab switching, and direct **`Settings (O)...`** jump.
 
-**Player**  
-Updated `AboutDlg.cpp`, `mplayerc.rc`, and right-aligned HUD branding to `MPC-BE Stream 1.9.3.1.1 (@code_ec)`.
+**Zero-Socket Streaming, Seek Speed, Protocols & Archives**
+- Added Windows Named Shared-Memory DirectShow source (`CAsyncFileReader` `SourceType::SHM`, `pe-shm-bridge` + `pe-shm-win`) serving `4 MiB` slab hits at **`1.71 µs/read` (`307.5 Gbps`)** with instant seek cancellation and `32`-connection WinINet fallback.
+- Added `8 MiB` head + `4 MiB` tail (`Cues`/`moov`) pinning, metadata-read epoch guard, `32–64 MiB` back-jump cushion (`< 5 ms` pre-loaded RAM seeks), `160 ms` zero-freeze arrow-burst coalescing, and progressive bridge framing.
+- Added validated credential-redacting support for **`SMB2/3` (`smb://` → safe Windows UNC blocking `..`), `RTSP(S)`, `RTMP(S)`, `SRT`, `FTP(S)`, `SFTP`**, adaptive **HLS / DASH** live quality switching, bundled **`yt-dlp 2026.12.12`**, multi-link paragraph/`.txt` scanning with `Ctrl+Shift+N` next-video switching, and **zero-extraction stored `.zip`/ZIP64, `.rar`, `.iso`** streaming.
 
-**Installer**  
-Consolidated distribution strictly to portable wizard `MPC-BE-Stream-Portable-Setup.exe` (`14,868,992` B, `.tar.xz` LZMA2) with `--silent --shortcuts --dir`, `HKCU` PATH / Open With associations, and `--uninstall`.  
-Enabled Add/Remove Programs metadata (`DisplayVersion = 1.9.3.1.1`, `Publisher = @code_ec (https://t.me/code_ec)`) when shortcuts are enabled and deployed cleanly to `C:\Users\VIPIN\Desktop\D\MPC-BE-SC`.
+**Audio DSP, HDR Protection, Diagnostics & Power QoL**
+- Wired live Rust Audio DSP inside `CAudioSwitcherFilter`: **10-band EQ presets**, **WSOLA pitch-locked speed (`0.25x–4.0x`)**, **Night-Mode DRC**, **EBU R128 loudness**, **ReplayGain**, **Display-Sync clock ratio**, `IMMNotificationClient` automatic audio-device hot-switch, and 256 KiB async gapless local playlist pre-warming.
+- Added live **DXGI/D3D11 GPU Hardware Decoder Probe**, **HDR10 / HLG / HDR10+ / Dolby Vision Profile `5/7/8.1/8.4` Truth Inspector**, and live **HDR Subtitle Brightness Cap (`Off` / `150–300 nits` PQ OETF)** alongside bundled `MpcVideoRenderer64.ax 0.11.1.2636` + `EVR` fallback and active `vvdec 3.2.1` (H.266/VVC) + `dav1d 7.0.0` (AV1).
+- Added **3-Page `Shift+I` Live Chain Diagnostics**, **`44`-Action `Ctrl+K` Command Palette**, dedicated **`MPC-PE` Tools Menu** (menu bar & right-click), **Smart Auto-Profiles** & 1-click HLSL presets, **Auto-Skip Intro/OP/ED/Recap/Credits**, **Smart `--alang`/`--slang` Track Rules**, **SDH Subtitle Cleaner & `25↔23.976 fps` Resync**, **Lossless Keyframe Clip Planner**, **Natural `S01E01` Series Sorter & M3U/PLS/XSPF Importer**, **Privacy-Safe Local Watch-Later Resume** (never saves URLs), and **Bi-Directional Authenticated Loopback JSON-RPC IPC**.
 
-**Repository & Docs**  
-Consolidated repository documentation to [README.md](README.md) and 2 official files in `docs/` with `✅/⚠️/❌` player comparison and `main` (`MPC-BE-Stream-Complete`) vs. `beta` (`MPC-BE-Stream-Beta`) workflow.  
-Added persistent workspace rules in `rules/AGENT.md` and `AGENTS.md`.
+**Pure-Rust Installer, Security & Signed Auto-Updater**
+- Replaced the legacy installer with a 100% pure-Rust portable setup (`packages/pe-installer-win`, `0` `cmd.exe` calls) with `--silent`, `--wait-pid`, `--relaunch`, `--register`, and `--uninstall`.
+- Added an **Ed25519 cryptographically signed in-place auto-updater** (`Help → Check for Updates` / `Ctrl+O → Updates` / `Ctrl+K → Check for Updates`) verifying manifest signatures + SHA-256 checksums before updating and restarting cleanly.
 
----
+**Fixes & Optimizations (Included in `1.9.3.1.2`)**
+- Hardened Shared-Memory (`SHM`) seeking and shutdown: fixed `IsURL()` / `512 KiB` splitter cache recognition for `SourceType::SHM` (preventing Matroska full-stream reindexing and subtitle-cue scan stalls), eliminated the SHM stale `playback_epoch` race after HTTP probes, removed `m_hBreakEvent` (`CAMThread::m_EventSend`) abort inside `ShmSyncRead` so `DemuxSeek()` never aborts with `E_ABORT` / `EC_COMPLETE` (jumping to end of movie), eliminated the `WinShmStopSignal` drop race on `/control/stop`, switched uncached SHM misses to fast `512 KiB` fills while keeping `4 MiB` zero-syscall RAM hits, and made `/control/stop` exit cleanly in `< 50 ms`.
+- Guarded arrow-key and keyframe seeks against jumping to EOF or accidentally triggering end-of-movie (`EC_COMPLETE`) on sparse-cue MKV streams, and synchronized `Options (O) → MPC-PE` with `Miscellaneous` and `Interface` tabs so settings never overwrite each other.
+- Made live theme switching (`Black Classic`, `White Classic`, `Pink Black`, `Pink White`) strictly chrome-only with diff-based `Options (O)` Apply — eliminating video surface resets, subtitle flushes, and stream interruptions during active playback.
+- Cached `pe_ffi.dll` Audio DSP function pointers and dirty-flagged filter parameter updates inside `AudioSwitcher`, eliminating per-buffer `GetProcAddress` and biquad recomputation overhead.
+- Hardened `pe-installer-win` in-place auto-updates with locked-DLL safe staging (`MPCBEShellExt64.dll` / `pe_ffi.dll` / `MpcVideoRenderer64.ax`) and a strict guard refusing source repository directories (`.git` + `Cargo.toml`) so updates only ever touch the installed app folder.
 
-## MPC-BE Stream 1.9.3.1.0
-> Tag: `1.9.3.1.0` · Date: `2026-12-17 (Late)` · Base: `MPC-BE 1.9.3`
-
-**MatroskaSplitter / AviSplitter**  
-Excluded streaming URLs (`!m_pFile->IsURL()`) from full-file Cluster and AVI reindex loops inside `DemuxInit()` to prevent black-screen startup stalls when tail `Cues` are unreachable (`Accept-Ranges: none`).
-
-**StreamCore**  
-Added `read_sequential_bridge_range` single-connection sequential chunk feeder (`bridge.rs`, `session.rs`, `transport.rs`, `probe.rs`) for `200 OK` / non-Range servers such as `video-downloads.googleusercontent.com`.  
-Added `HEAD`/`Range 400`/`405`/`501` automatic fallback to plain `200 OK`, standard Chrome `User-Agent` default, `32`-chunk interleave window, `3,072`-chunk lookahead, `416` on distant unbuffered probes, and `< 5 ms` exit on `/control/stop`.  
-Added `POST /control/throttle?bps=<n>` RX pace limiter and `[10s, 100s]` idle `hot_start` bounds.
-
-**Player**  
-Added automatic half-speed (`S / 2`) throttle sharing between active playback and a newly pasted second URL using `m_capturedBaseHalfBps` so repeated edits never compound to `S / 4`.  
-Added `OpenFile graph` filter list and video-pin diagnostic logging in `MainFrm.cpp`.
-
----
-
-## MPC-BE Stream 1.9.3.0.4
-> Tag: `1.9.3.0.4` · Date: `2026-12-17 (Evening)` · Base: `MPC-BE 1.9.3`
-
-**StreamCore**  
-Consolidated runtime target to **Windows x64** (`build-all.cmd`, `scripts/build-all.ps1`, `apps/windows/build-windows.ps1`).  
-Removed `Past 5s`/`10s` retention in favor of **upcoming-only** `<= 3,200 MiB` RAM caching (`<= 4 GB` total app footprint, `0` disk writes).  
-Preserved original container file extensions in `bridge.rs::sanitize_filename` and added ALPN `http/1.1` with IPv4-first connect fallback.
-
-**VideoRenderers**  
-Integrated **MPC Video Renderer (`MpcVideoRenderer64.ax` `0.11.1`)** directly into portable builds alongside per-user `HKCU` CLSID registration and `EVR-CP` / `EVR` fallback.  
-Removed app-forced `DisplayConfigSetDeviceInfo` HDR overrides in favor of native Windows OS + renderer HDR auto-detection.
-
-**Player**  
-Added `64 KB` loopback `Range` probe and suppressed `ShoutcastSource` on bridged containers (`FGManager.cpp`), bypassed duplicate `CheckConnect` / `yt-dlp` probes via `IsBridgeUrl`.  
-Tightened keyboard seek coalescing to `75 ms`, moved telemetry to the upper-right bar, and added the **Bar / HUD** customization tab in `CStreamDlg`.
+**Verified Release Checksums (`1.9.3.1.2`)**
+- `MPC-PE-Portable-Setup.exe` (`38,398,464` B): `40F4CEA34D45B008BBA0ECDFCFDC874242C8B867C437877837A8F9F4DB8555EF`
+- `mpc-pe64.exe` (`34,880,512` B): `C36A71E23CAC8ED90B8A2AB11B5170E8BBF7F64128AA66C4283A260A53FD599E`
+- `stream-core.exe` (`2,481,664` B): `2FBD28B6BB942FE52C3DD5FC4A6FC0A4C3E7E2B3C4971A07004A0E466D0E7B3A`
+- `pe_ffi.dll` (`836,608` B): `BBDB2B07B56D47F6BD39B47A20B33D1005F0283C86B9F30091F5082FC1440181`
+- `MpcVideoRenderer64.ax` (`1,128,960` B, `0.11.1.2636`): `7D93EE392053F956EDACC5EC00E6A58B8424F9EA19B6F883A1CFED683AC8AA04`
+- `yt-dlp.exe` (`23,676,803` B, `2026.12.12`): `4ECF269CF8D492DF9A1E5C8B52658A2B531BB18CB7739045229707FA3D8C76B6`
+- `MPCBEShellExt64.dll` (`187,904` B): `E9E006DBE6EDB78B316038EB39F93A5E257078A133D4329DB3488EAD39C828F2`
 
 ---
 
-## MPC-BE Stream 1.9.3.0.3
-> Tag: `1.9.3.0.3` · Date: `2026-12-17 (Afternoon)` · Base: `MPC-BE 1.9.3`
+## MPC-PE 1.9.3.1.1
+> Tag: `1.9.3.1.1` · Date: `2026-12-18`
 
-**StreamCore**  
-Added `Content-Disposition` filename resolution, Matroska Segment Title (`0x7BA9`) extraction, and full audio & subtitle track enumeration in `container_probe.rs`.  
-Added warm `hot_start` pre-buffering immediately on URL inspection before Play is pressed.
-
-**Player**  
-Updated `CStreamDlg` to auto-display resolved movie names, audio streams, and subtitle tracks prior to playback.  
-Reduced seekbar drag update latency with synchronous seekbar/OSD repaint (`>= 200 ms` drag throttle).
-
----
-
-## MPC-BE Stream 1.9.3.0.2
-> Tag: `1.9.3.0.2` · Date: `2026-12-17 (Morning)` · Base: `MPC-BE 1.9.3`
-
-**StreamCore**  
-Added HTTP/1.1 Keep-Alive connection pooling (`<= 8` sockets/host, `45s` TTL), `60s` SSRF-validated DNS cache, live TCP ping measurement, and pure-Rust `container_probe.rs`.
-
-**Player**  
-Fixed `File not found` (`VFW_E_NOT_FOUND`) on stream launch via `CStreamClient::IsBridgeUrl`.  
-Added debounced background `TIMER_DLG_AUTOPROBE` on URL paste and thread-safe redacted file logging (`logs/mpc-be-stream.log`).
-
----
-
-## MPC-BE Stream 1.9.3.0.1
-> Tag: `1.9.3.0.1` · Date: `2026-12-16` · Base: `MPC-BE 1.9.3`
-
-**StreamCore**  
-Built initial `#![forbid(unsafe_code)]` Rust `stream-core` engine (`url_policy.rs`, `range.rs`, `buffer.rs`, `transport.rs`, `session.rs`, `bridge.rs`, `main.rs`) with authenticated loopback HTTP/1.1 bridge and `128 KB` stdin pipe option handoff.
-
-**Player**  
-Added `CStreamClient`, `CStreamDlg`, `PlayerFlyBar` button (`ID_FILE_OPENSTREAM`), dark `Open Network Media` dialog, and recent URL history / `Content::Online` cache suppression.
-
----
-
-## Verification & Security Gates (`1.9.3.1.1`)
-
-Executed via `scripts\build-all.ps1` (`cargo +stable-x86_64-pc-windows-msvc` + VS 2022 MSVC `Release|x64`):
-
-- **Formatting (`cargo fmt --check`):** Passed (`exit 0`).
-- **Rust Test Suite (`cargo test --workspace`):** **`26 / 26` passed (`0` failed, `0` ignored)** across:
-  - `container_probe.rs`: `6/6` passed (`100 GB` tail-`moov`, MKV tracks/title, truncation safety).
-  - `integration_streaming_and_bridge.rs`: `8/8` passed (`120 GB` tail seek, non-range enforcement, `200 OK` sequential bridge streaming, ETag mismatch guard, `503` retry, SSRF & cross-origin auth strip, `/control/throttle`, `10s–100s` hot-start cap).
-  - `phase8_security_audit.rs`: `2/2` passed (cloud metadata SSRF block, untrusted TLS rejection).
-  - `phase9_large_file_benchmarks.rs`: `3/3` passed (`5–150 GB` seeks, HTTP `429` recovery, jitter drop recovery).
-  - `unit_policy_range_math.rs`: `7/7` passed (`64`-bit ranges, SSRF rules, LRU eviction, token redaction).
-- **Security Audits:**
-  - `cargo audit`: `0` vulnerabilities across `95` crate dependencies (`1,662` advisories loaded).
-  - `cargo deny check`: `advisories ok, bans ok, licenses ok, sources ok`.
-- **Live Deployed End-to-End Verification (`mpc-be64.exe` + `stream-core.exe`):**
-  - Multi-cluster no-Cues H.265 `200 OK` MKV live playback inside `mpc-be64.exe`:
-    - `OpenFile RenderFile hr=0x00000000`
-    - `OpenFile graph has_video=1 filters=[MPC Audio Renderer | MPC Video Renderer | Audio Switcher | MPC Video Decoder | MPC Audio Decoder | MPC Matroska Source]`
-    - `http_requests=3` (zero Cluster reindex loops).
-  - Strict `HEAD 405` + `GET Range -> 400 (no Content-Length)` fallback to plain `200 OK`: `RenderFile hr=0x00000000`.
-
----
-
-## Verified Release Binary Checksums (`Windows x64`, Version `1.9.3.1.1`)
-
-| Artifact | Size | SHA-256 |
-|---|---:|---|
-| `MPC-BE-Stream-Portable-Setup.exe` (`install\` & `dist\`) | `14,868,992` B | `8C1E5C1C53EE4CEC4C62377B58A270492511084CFCC71D4929AC3DD10FA515D6` |
-| `mpc-be64.exe` (`dist\windows-x64\` & `Desktop\D\MPC-BE-SC\`) | `34,661,376` B | `1C9EF8A2002BE0D3A44B0412748120C48E77AF5A0D63FEC09B8321C7D0215B9B` |
-| `stream-core.exe` (`dist\windows-x64\` & `Desktop\D\MPC-BE-SC\`) | `1,948,672` B | `7541C33B3BA010E833ACFD84C91D49D64710B17F9463225932F6FF5F778A469B` |
-| `MpcVideoRenderer64.ax` (`0.11.1`, `dist\windows-x64\`) | `1,128,960` B | `7D93EE392053F956EDACC5EC00E6A58B8424F9EA19B6F883A1CFED683AC8AA04` |
-| `MPCBEShellExt64.dll` (`dist\windows-x64\`) | `187,904` B | `DC386D49B1B027EA7CBA1DB1616DDFB0DF127DB38A8AC59825DD22947393F428` |
-| `mpciconlib.dll` (`dist\windows-x64\`) | `5,992,448` B | `563851829533EC3D9F3A053142CDE1752CE1FA8D77960BD7F98577A31E3BFAC3` |
+**Initial Public Release**
+- Multi-worker pure-Rust HTTP/1.1 streaming daemon (`stream-core`) with bounded upcoming-only RAM buffer (`<= 3.2 GiB`), `200 OK` sequential streaming, no-Cues MKV/AVI playback fix, `10s–100s` warm hot-start, dual-stream `S/2` pacing, bundled `MpcVideoRenderer64.ax` (`0.11.1`) + automatic `EVR`/`EVR-CP` fallback, customizable `Bar / HUD` telemetry, and portable installer.

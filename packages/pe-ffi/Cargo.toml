@@ -1,0 +1,37 @@
+[package]
+name = "pe-ffi"
+version = "0.1.0"
+edition = "2024"
+license = "GPL-3.0-only"
+description = "C-ABI bridge exposing MPC-PE (Pink Edition) pure-Rust crates to Windows, Linux, Android, and Apple hosts"
+
+[lib]
+name = "pe_ffi"
+crate-type = ["cdylib", "rlib"]
+path = "src/lib.rs"
+
+[dependencies]
+pe-archive = { path = "../pe-archive" }
+pe-audiotools = { path = "../pe-audiotools" }
+pe-chapters = { path = "../pe-chapters" }
+pe-clipper = { path = "../pe-clipper" }
+pe-codec-probe = { path = "../pe-codec-probe" }
+pe-color = { path = "../pe-color" }
+pe-demux-avi = { path = "../pe-demux-avi" }
+pe-demux-mkv = { path = "../pe-demux-mkv" }
+pe-demux-mp4 = { path = "../pe-demux-mp4" }
+pe-demux-mpeg = { path = "../pe-demux-mpeg" }
+pe-ipc = { path = "../pe-ipc" }
+pe-library = { path = "../pe-library" }
+pe-network = { path = "../pe-network" }
+pe-palette = { path = "../pe-palette" }
+pe-playlist = { path = "../pe-playlist" }
+pe-profiles = { path = "../pe-profiles" }
+pe-search = { path = "../pe-search" }
+pe-shm-bridge = { path = "../pe-shm-bridge" }
+pe-subtitles = { path = "../pe-subtitles" }
+pe-theme = { path = "../pe-theme" }
+pe-types = { path = "../pe-types" }
+pe-ui-nav = { path = "../pe-ui-nav" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"

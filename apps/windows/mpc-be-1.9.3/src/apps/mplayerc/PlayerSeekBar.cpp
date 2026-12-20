@@ -21,6 +21,7 @@
 
 #include "stdafx.h"
 #include "MainFrm.h"
+#include "controls/DarkTheme.h"
 #include "PlayerSeekBar.h"
 
 #define SHOW_DELAY    200
@@ -147,6 +148,11 @@ void CPlayerSeekBar::MoveThumb(const CPoint point)
 	}
 }
 
+static inline bool UseModernSeekBar(const CAppSettings&)
+{
+	return true;
+}
+
 void CPlayerSeekBar::SetPosInternal(const REFERENCE_TIME pos)
 {
 	if (m_pos == pos) {
@@ -154,8 +160,9 @@ void CPlayerSeekBar::SetPosInternal(const REFERENCE_TIME pos)
 	}
 
 	const auto& s = AfxGetAppSettings();
+	const bool bModern = UseModernSeekBar(s);
 
-	if (s.bUseDarkTheme && !s.bStatusBarIsVisible && !s.strTimeOnSeekBar.IsEmpty()) {
+	if (bModern && !s.bStatusBarIsVisible && !s.strTimeOnSeekBar.IsEmpty()) {
 		m_pos = std::clamp(pos, 0LL, m_stop);
 		m_posreal = pos;
 
@@ -169,7 +176,7 @@ void CPlayerSeekBar::SetPosInternal(const REFERENCE_TIME pos)
 	const CRect after = GetThumbRect();
 
 	if (before != after) {
-		if (s.bUseDarkTheme) {
+		if (bModern) {
 			Invalidate();
 		} else {
 			InvalidateRect(before | after);
@@ -204,7 +211,7 @@ CRect CPlayerSeekBar::GetChannelRect()
 	CRect r;
 	GetClientRect(&r);
 
-	if (AfxGetAppSettings().bUseDarkTheme) {
+	if (UseModernSeekBar(AfxGetAppSettings())) {
 		//r.DeflateRect(1,1,1,1);
 	} else {
 		const int dx  = m_scaleX8;
@@ -224,7 +231,7 @@ CRect CPlayerSeekBar::GetThumbRect()
 	const int x = r.left + (int)((m_stop > 0) ? (REFERENCE_TIME)r.Width() * m_pos / m_stop : 0);
 	const int y = r.CenterPoint().y;
 
-	if (AfxGetAppSettings().bUseDarkTheme) {
+	if (UseModernSeekBar(AfxGetAppSettings())) {
 		r.SetRect(x, y - 2, x + 3, y + 3);
 	} else {
 		const int dx = m_scaleY7;
@@ -278,7 +285,7 @@ void CPlayerSeekBar::OnPaint()
 	const COLORREF repeatAB = COLORREF(RGB(242, 13, 13));
 	const CRect channelRect(GetChannelRect());
 
-	if (s.bUseDarkTheme) {
+	if (UseModernSeekBar(s)) {
 		auto funcMarkChannelTheme = [&](REFERENCE_TIME pos, CDC& memdc, CPen& pen, const CRect& rect, bool thick) {
 			if (pos <= 0 || pos >= m_stop) {
 				return;
@@ -313,7 +320,8 @@ void CPlayerSeekBar::OnPaint()
 
 		GRADIENT_RECT gr = {0, 1};
 
-		if (m_pMainFrame->m_BackGroundGradient.Size()) {
+		const bool bLightPe = !s.bUseDarkTheme;
+		if (!bLightPe && m_pMainFrame->m_BackGroundGradient.Size() && s.nPeThemeMode == 0) {
 			m_pMainFrame->m_BackGroundGradient.Paint(&memdc, r, 0, s.nThemeBrightness, m_crBackground.R, m_crBackground.G, m_crBackground.B);
 		} else {
 			tvBackground[0].x = r.left; tvBackground[0].y = r.top;
@@ -335,7 +343,6 @@ void CPlayerSeekBar::OnPaint()
 		memdc.MoveTo(rc.left - 1, rc.bottom - 1);
 		memdc.LineTo(rc.right + 2, rc.bottom - 1);
 
-		// buffer
 		m_rLock.SetRect(-1, -1, -1, -1);
 		int Progress;
 		if (m_pMainFrame->GetBufferingProgress(&Progress)) {
@@ -350,7 +357,7 @@ void CPlayerSeekBar::OnPaint()
 		}
 
 		if (bEnabled) {
-			if (m_pMainFrame->m_BackGroundGradient.Size()) {
+			if (!bLightPe && m_pMainFrame->m_BackGroundGradient.Size() && s.nPeThemeMode == 0) {
 				rc.right = nposx;
 				rc.left = rc.left + 1;
 				rc.top = rc.top + 1;
@@ -359,6 +366,10 @@ void CPlayerSeekBar::OnPaint()
 				m_pMainFrame->m_BackGroundGradient.Paint(&memdc, r, 0, s.nThemeBrightness, m_crBackground.R, m_crBackground.G, m_crBackground.B);
 
 				rc = channelRect;
+			} else if (bLightPe) {
+				tvBackgroundEnabledLeft[0].x = rc.left; tvBackgroundEnabledLeft[0].y = rc.top + 1;
+				tvBackgroundEnabledLeft[1].x = nposx; tvBackgroundEnabledLeft[1].y = rc.bottom - 2;
+				memdc.GradientFill(tvBackgroundEnabledLeft, 2, &gr, 1, GRADIENT_FILL_RECT_H);
 			} else {
 				tvBackgroundEnabledLeft[0].x = rc.left; tvBackgroundEnabledLeft[0].y = rc.top;
 				tvBackgroundEnabledLeft[1].x = nposx; tvBackgroundEnabledLeft[1].y = rc.bottom - 3;
@@ -649,7 +660,7 @@ void CPlayerSeekBar::OnRButtonDown(UINT nFlags, CPoint point)
 {
 	CAppSettings& s = AfxGetAppSettings();
 
-	if (m_bEnabled && s.bUseDarkTheme && !s.bStatusBarIsVisible) {
+	if (m_bEnabled && UseModernSeekBar(s) && !s.bStatusBarIsVisible) {
 		const CRect rc(GetChannelRect());
 		CRect rt(rc);
 		rt.left  = rc.right - 140;
@@ -836,49 +847,51 @@ void CPlayerSeekBar::ScaleFont()
 void CPlayerSeekBar::SetColor()
 {
 	const auto& s = AfxGetAppSettings();
-	if (s.bUseDarkTheme) {
-		int R, G, B;
+	auto toTv = [](COLORREF c) -> TRIVERTEX {
+		return { 0, 0, static_cast<COLOR16>(GetRValue(c) << 8), static_cast<COLOR16>(GetGValue(c) << 8), static_cast<COLOR16>(GetBValue(c) << 8), 0xFF00 };
+	};
 
-		if (m_pMainFrame->m_BackGroundGradient.Size()) {
-			ThemeRGB(s.nThemeRed, s.nThemeGreen, s.nThemeBlue, m_crBackground.R, m_crBackground.G, m_crBackground.B);
-		} else {
-			ThemeRGB(0, 5, 10, R, G, B);
-			tvBackground[0] = { 0, 0, COLOR16(R * 256), COLOR16(G * 256), COLOR16(B * 256), 255 * 256 };
-			ThemeRGB(15, 20, 25, R, G, B);
-			tvBackground[1] = { 0, 0, COLOR16(R * 256), COLOR16(G * 256), COLOR16(B * 256), 255 * 256 };
-		}
+	const COLORREF bgTop = DarkTheme::PeSlotColor(20);
+	const COLORREF bgBot = DarkTheme::PeSlotColor(21);
+	const COLORREF plTop = DarkTheme::PeSlotColor(22);
+	const COLORREF plBot = DarkTheme::PeSlotColor(23);
+	const COLORREF bfTop = DarkTheme::PeSlotColor(24);
+	const COLORREF bfBot = DarkTheme::PeSlotColor(25);
+	const COLORREF border = DarkTheme::PeSlotColor(26);
+	const COLORREF txt = DarkTheme::PeSlotColor(27);
+	const COLORREF accent = DarkTheme::PeSlotColor(11);
+	const COLORREF secTxt = DarkTheme::PeSlotColor(9);
 
-		m_penPlayed1.DeleteObject();
-		m_penPlayed1.CreatePen(PS_SOLID, 0, ThemeRGB(30, 35, 40));
-
-		m_penPlayed2.DeleteObject();
-		m_penPlayed2.CreatePen(PS_SOLID, 0, ThemeRGB(80, 85, 90));
-
-		m_penChapters.DeleteObject();
-		m_penChapters.CreatePen(PS_SOLID, 0, ThemeRGB(255, 255, 255));
-
-		m_penRepeatAB.DeleteObject();
-		m_penRepeatAB.CreatePen(PS_SOLID, 0, ThemeRGB(242, 13, 13));
-
-		ThemeRGB(45, 55, 60, R, G, B);
-		tvBufferingProgress[0] = { 0, 0, COLOR16(R * 256), COLOR16(G * 256), COLOR16(B * 256), 255 * 256 };
-		ThemeRGB(65, 70, 75, R, G, B);
-		tvBufferingProgress[1] = { 0, 0, COLOR16(R * 256), COLOR16(G * 256), COLOR16(B * 256), 255 * 256 };
-
-		ThemeRGB(0, 5, 10, R, G, B);
-		tvBackgroundEnabledLeft[0] = { 0, 0, COLOR16(R * 256), COLOR16(G * 256), COLOR16(B * 256), 255 * 256 };
-		ThemeRGB(105, 110, 115, R, G, B);
-		tvBackgroundEnabledLeft[1] = { 0, 0, COLOR16(R * 256), COLOR16(G * 256), COLOR16(B * 256), 255 * 256 };
-
-		ThemeRGB(0, 5, 10, R, G, B);
-		tvBackgroundEnabledRight[0] = { 0, 0, COLOR16(R * 256), COLOR16(G * 256), COLOR16(B * 256), 255 * 256 };
-		ThemeRGB(205, 210, 215, R, G, B);
-		tvBackgroundEnabledRight[1] = { 0, 0, COLOR16(R * 256), COLOR16(G * 256), COLOR16(B * 256), 255 * 256 };
-
-		m_crText = ThemeRGB(135, 140, 145);
-		m_crHighlightedText = ThemeRGB(205, 210, 215);
-		m_crTimeText = ThemeRGB(200, 205, 210);
+	if (s.bUseDarkTheme && m_pMainFrame->m_BackGroundGradient.Size() && s.nPeThemeMode == 0) {
+		ThemeRGB(s.nThemeRed, s.nThemeGreen, s.nThemeBlue, m_crBackground.R, m_crBackground.G, m_crBackground.B);
 	}
+	tvBackground[0] = toTv(bgTop);
+	tvBackground[1] = toTv(bgBot);
+
+	m_penPlayed1.DeleteObject();
+	m_penPlayed1.CreatePen(PS_SOLID, 0, border);
+
+	m_penPlayed2.DeleteObject();
+	m_penPlayed2.CreatePen(PS_SOLID, 0, accent);
+
+	m_penChapters.DeleteObject();
+	m_penChapters.CreatePen(PS_SOLID, 0, txt);
+
+	m_penRepeatAB.DeleteObject();
+	m_penRepeatAB.CreatePen(PS_SOLID, 0, RGB(230, 26, 78));
+
+	tvBufferingProgress[0] = toTv(bfTop);
+	tvBufferingProgress[1] = toTv(bfBot);
+
+	tvBackgroundEnabledLeft[0] = toTv(plTop);
+	tvBackgroundEnabledLeft[1] = toTv(plBot);
+
+	tvBackgroundEnabledRight[0] = toTv(accent);
+	tvBackgroundEnabledRight[1] = toTv(plBot);
+
+	m_crText = secTxt;
+	m_crHighlightedText = txt;
+	m_crTimeText = txt;
 }
 
 void CPlayerSeekBar::OnTimer(UINT_PTR nIDEvent)
@@ -1003,7 +1016,7 @@ void CPlayerSeekBar::UpdateToolTipText()
 
 	const auto& s = AfxGetAppSettings();
 
-	if (!s.bUseDarkTheme) {
+	if (!UseModernSeekBar(s)) {
 		CAutoLock lock(&m_CBLock);
 
 		if (m_pChapterBag && m_pChapterBag->ChapGetCount()) {
@@ -1028,7 +1041,7 @@ void CPlayerSeekBar::UpdateToolTipText()
 		CAutoLock lock(&m_CBLock);
 
 		m_strChap.Empty();
-		if (s.bUseDarkTheme
+		if (UseModernSeekBar(s)
 				&& s.fChapterMarker
 				&& m_pChapterBag && m_pChapterBag->ChapGetCount()) {
 

@@ -35,6 +35,10 @@ impl ByteRange {
             .ok_or(StreamError::IntegerOverflow)
     }
 
+    pub fn is_empty(self) -> bool {
+        self.end < self.start
+    }
+
     pub fn to_http_header(self) -> String {
         format!("bytes={}-{}", self.start, self.end)
     }
@@ -153,10 +157,10 @@ pub fn parse_http_range_header(
     let start = parse_strict_u64(start_s)
         .ok_or_else(|| StreamError::InvalidRequest("invalid range start".to_string()))?;
 
-    if let Some(total) = total_len {
-        if start >= total {
-            return Err(StreamError::RangeNotSatisfiable);
-        }
+    if let Some(total) = total_len
+        && start >= total
+    {
+        return Err(StreamError::RangeNotSatisfiable);
     }
 
     let end = if end_s.is_empty() {

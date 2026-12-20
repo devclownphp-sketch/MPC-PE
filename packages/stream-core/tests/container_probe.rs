@@ -102,7 +102,7 @@ fn build_test_mp4_moov(timescale: u32, duration: u32) -> Vec<u8> {
     let mdia = mp4_box(b"mdia", &minf);
     let v_trak = mp4_box(b"trak", &mdia);
 
-    let ec3 = mp4_box(b"ec-3", &vec![0u8; 16]);
+    let ec3 = mp4_box(b"ec-3", &[0u8; 16]);
     let mut a_stsd_payload = vec![0u8; 8];
     a_stsd_payload[4..8].copy_from_slice(&1u32.to_be_bytes());
     a_stsd_payload.extend_from_slice(&ec3);

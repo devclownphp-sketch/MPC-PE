@@ -202,6 +202,7 @@ void CAppSettings::CreateCommands()
 	addcmd(ID_FILE_OPENFILE,			IDS_AG_OPEN_FILE,			'Q', FCONTROL);
 	addcmd(ID_FILE_OPENFILEURL,			IDS_AG_OPEN_FILEURL,		'O', FCONTROL);
 	addcmd(ID_FILE_OPENSTREAM,			IDS_AG_OPEN_STREAM);
+	addcmd(ID_STREAM_QUEUE_NEXT,		IDS_AG_NEXT_FILE,			'N', FCONTROL|FSHIFT);
 	addcmd(ID_FILE_OPENDVD,				IDS_AG_OPEN_DVD,			'D', FCONTROL);
 	addcmd(ID_FILE_OPENDEVICE,			IDS_AG_OPEN_DEVICE);
 	addcmd(ID_FILE_OPENDIRECTORY,		IDS_AG_OPEN_DIR);
@@ -456,6 +457,19 @@ void CAppSettings::ResetSettings()
 	nCS = CS_SEEKBAR | CS_TOOLBAR | CS_STATUSBAR;
 	bStreamHudVisible = true;
 	uStreamHudMask = 0x1F;
+	nStreamHudPos = 0;
+	nStreamSeekCoalesceMs = 160;
+	nPeThemeMode = 2;
+	bPeAutoProfiles = false;
+	bPeAutoSkipChapters = false;
+	nPeEqPreset = 0;
+	bPeNightMode = false;
+	bPeLoudnessNorm = false;
+	bPeIpcEnabled = false;
+	nPeHdrSubNits = 200;
+	bPeWatchLater = true;
+	bPeSmartTrackRules = true;
+	bPePitchSpeed = true;
 
 	iDefaultVideoSize = DVS_FROMINSIDE;
 	bNoSmallUpscale = false;
@@ -671,13 +685,13 @@ void CAppSettings::ResetSettings()
 	nMouseLeftLongPressSpeedDelay = 300;
 
 	bUseDarkTheme = true;
-	nThemeBrightness = 15;
+	nThemeBrightness = 20;
 	nThemeRed   = 255;
-	nThemeGreen = 255;
-	nThemeBlue  = 255;
+	nThemeGreen = 128;
+	nThemeBlue  = 192;
 	bDarkMenu = true;
 	bDarkTitle = true;
-	bDarkDialogs = false;
+	bDarkDialogs = true;
 
 	ShowOSD.Enable = 1;
 	bOSDRemainingTime = false;
@@ -910,6 +924,19 @@ void CAppSettings::LoadSettings(bool bForce/* = false*/)
 	profile.ReadBool(IDS_R_SETTINGS, L"StreamHudVisible", bStreamHudVisible);
 	profile.ReadUInt(IDS_R_SETTINGS, L"StreamHudMask", uStreamHudMask);
 	uStreamHudMask &= 0x1FU;
+	profile.ReadInt(IDS_R_SETTINGS, L"StreamHudPos", nStreamHudPos, 0, 1);
+	profile.ReadInt(IDS_R_SETTINGS, L"StreamSeekCoalesceMs", nStreamSeekCoalesceMs, 0, 500);
+	profile.ReadInt(IDS_R_SETTINGS, L"PeThemeMode", nPeThemeMode, 0, 3);
+	profile.ReadBool(IDS_R_SETTINGS, L"PeAutoProfiles", bPeAutoProfiles);
+	profile.ReadBool(IDS_R_SETTINGS, L"PeAutoSkipChapters", bPeAutoSkipChapters);
+	profile.ReadInt(IDS_R_SETTINGS, L"PeEqPreset", nPeEqPreset, 0, 4);
+	profile.ReadBool(IDS_R_SETTINGS, L"PeNightMode", bPeNightMode);
+	profile.ReadBool(IDS_R_SETTINGS, L"PeLoudnessNorm", bPeLoudnessNorm);
+	profile.ReadBool(IDS_R_SETTINGS, L"PeIpcEnabled", bPeIpcEnabled);
+	profile.ReadInt(IDS_R_SETTINGS, L"PeHdrSubNits", nPeHdrSubNits, 0, 400);
+	profile.ReadBool(IDS_R_SETTINGS, L"PeWatchLater", bPeWatchLater);
+	profile.ReadBool(IDS_R_SETTINGS, L"PeSmartTrackRules", bPeSmartTrackRules);
+	profile.ReadBool(IDS_R_SETTINGS, L"PePitchSpeed", bPePitchSpeed);
 
 	profile.ReadInt(IDS_R_SETTINGS, IDS_RS_DEFAULTVIDEOFRAME, iDefaultVideoSize, DVS_HALF, DVS_ZOOM2);
 	profile.ReadBool(IDS_R_SETTINGS, IDS_RS_NOSMALLUPSCALE, bNoSmallUpscale);
@@ -1307,6 +1334,17 @@ void CAppSettings::LoadSettings(bool bForce/* = false*/)
 	profile.ReadBool(IDS_R_THEME, IDS_RS_DARKMENU, bDarkMenu);
 	profile.ReadBool(IDS_R_THEME, IDS_RS_DARKTITLE, bDarkTitle);
 	profile.ReadBool(IDS_R_THEME, IDS_RS_DARKDIALOGS, bDarkDialogs);
+	if (nPeThemeMode == 0 || nPeThemeMode == 2) {
+		bUseDarkTheme = true;
+		bDarkDialogs = true;
+		bDarkMenu = true;
+		bDarkTitle = true;
+	} else if (nPeThemeMode == 1 || nPeThemeMode == 3) {
+		bUseDarkTheme = false;
+		bDarkDialogs = false;
+		bDarkMenu = false;
+		bDarkTitle = false;
+	}
 
 	// FullScreen
 	profile.ReadBool(IDS_R_SETTINGS, IDS_RS_LAUNCHFULLSCREEN, fLaunchfullscreen);
@@ -1640,6 +1678,19 @@ void CAppSettings::SaveSettings()
 	profile.WriteUInt(IDS_R_SETTINGS, IDS_RS_CONTROLSTATE, nCS);
 	profile.WriteBool(IDS_R_SETTINGS, L"StreamHudVisible", bStreamHudVisible);
 	profile.WriteUInt(IDS_R_SETTINGS, L"StreamHudMask", uStreamHudMask);
+	profile.WriteInt(IDS_R_SETTINGS, L"StreamHudPos", std::clamp(nStreamHudPos, 0, 1));
+	profile.WriteInt(IDS_R_SETTINGS, L"StreamSeekCoalesceMs", std::clamp(nStreamSeekCoalesceMs, 0, 500));
+	profile.WriteInt(IDS_R_SETTINGS, L"PeThemeMode", std::clamp(nPeThemeMode, 0, 3));
+	profile.WriteBool(IDS_R_SETTINGS, L"PeAutoProfiles", bPeAutoProfiles);
+	profile.WriteBool(IDS_R_SETTINGS, L"PeAutoSkipChapters", bPeAutoSkipChapters);
+	profile.WriteInt(IDS_R_SETTINGS, L"PeEqPreset", std::clamp(nPeEqPreset, 0, 4));
+	profile.WriteBool(IDS_R_SETTINGS, L"PeNightMode", bPeNightMode);
+	profile.WriteBool(IDS_R_SETTINGS, L"PeLoudnessNorm", bPeLoudnessNorm);
+	profile.WriteBool(IDS_R_SETTINGS, L"PeIpcEnabled", bPeIpcEnabled);
+	profile.WriteInt(IDS_R_SETTINGS, L"PeHdrSubNits", std::clamp(nPeHdrSubNits, 0, 400));
+	profile.WriteBool(IDS_R_SETTINGS, L"PeWatchLater", bPeWatchLater);
+	profile.WriteBool(IDS_R_SETTINGS, L"PeSmartTrackRules", bPeSmartTrackRules);
+	profile.WriteBool(IDS_R_SETTINGS, L"PePitchSpeed", bPePitchSpeed);
 
 	profile.WriteInt(IDS_R_SETTINGS, IDS_RS_DEFAULTVIDEOFRAME, iDefaultVideoSize);
 	profile.WriteBool(IDS_R_SETTINGS, IDS_RS_NOSMALLUPSCALE, bNoSmallUpscale);

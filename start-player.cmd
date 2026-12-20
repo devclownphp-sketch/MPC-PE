@@ -1,2 +1,2 @@
 @echo off
-start "" "%~dp0dist\windows-x64\mpc-be64.exe" %*
+start "" "%~dp0dist\windows-x64\mpc-pe64.exe" %*

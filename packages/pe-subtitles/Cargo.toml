@@ -1,0 +1,13 @@
+[package]
+name = "pe-subtitles"
+version = "0.1.0"
+edition = "2024"
+license = "GPL-3.0-only"
+description = "Pure-Rust SRT, WebVTT, and SSA/ASS subtitle parser and O(log N) cue scheduler for MPC-PE (Pink Edition)"
+
+[lib]
+name = "pe_subtitles"
+path = "src/lib.rs"
+
+[dependencies]
+pe-types = { path = "../pe-types" }

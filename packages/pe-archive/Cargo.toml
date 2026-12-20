@@ -1,0 +1,13 @@
+[package]
+name = "pe-archive"
+version = "0.1.0"
+edition = "2024"
+license = "GPL-3.0-only"
+description = "Pure-Rust zero-extraction archive media indexer and slice reader for stored ZIP, RAR4/RAR5, and ISO-9660 in MPC-PE (Pink Edition)"
+
+[lib]
+name = "pe_archive"
+path = "src/lib.rs"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }

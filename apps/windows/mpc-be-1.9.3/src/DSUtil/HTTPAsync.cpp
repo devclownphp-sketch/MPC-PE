@@ -229,25 +229,27 @@ HRESULT CHTTPAsync::Connect(LPCWSTR lpszURL, DWORD dwTimeOut/* = INFINITE*/, LPC
 									INTERNET_FLAG_ASYNC);
 		CheckPointer(m_hInstance, E_FAIL);
 
-		if (InternetSetStatusCallbackW(m_hInstance, (INTERNET_STATUS_CALLBACK)&Callback) == INTERNET_INVALID_STATUS_CALLBACK) {
-			return E_FAIL;
-		}
-
 		static bool bSetMaxConnections = false;
 		if (!bSetMaxConnections) {
 			bSetMaxConnections = true;
 
 			DWORD value = 0;
 			DWORD size = sizeof(DWORD);
-			if (InternetQueryOptionW(nullptr, INTERNET_OPTION_MAX_CONNS_PER_SERVER, &value, &size) && value < 10) {
-				value = 10;
-				InternetSetOptionW(nullptr, INTERNET_OPTION_MAX_CONNS_PER_SERVER, &value, size);
+			if (!InternetQueryOptionW(nullptr, INTERNET_OPTION_MAX_CONNS_PER_SERVER, &value, &size) || value < 32) {
+				DWORD maxConns = 32;
+				InternetSetOptionW(nullptr, INTERNET_OPTION_MAX_CONNS_PER_SERVER, &maxConns, sizeof(maxConns));
 			}
 
-			if (InternetQueryOptionW(nullptr, INTERNET_OPTION_MAX_CONNS_PER_1_0_SERVER, &value, &size) && value < 10) {
-				value = 10;
-				InternetSetOptionW(nullptr, INTERNET_OPTION_MAX_CONNS_PER_1_0_SERVER, &value, size);
+			value = 0;
+			size = sizeof(DWORD);
+			if (!InternetQueryOptionW(nullptr, INTERNET_OPTION_MAX_CONNS_PER_1_0_SERVER, &value, &size) || value < 32) {
+				DWORD maxConns = 32;
+				InternetSetOptionW(nullptr, INTERNET_OPTION_MAX_CONNS_PER_1_0_SERVER, &maxConns, sizeof(maxConns));
 			}
+		}
+
+		if (InternetSetStatusCallbackW(m_hInstance, (INTERNET_STATUS_CALLBACK)&Callback) == INTERNET_INVALID_STATUS_CALLBACK) {
+			return E_FAIL;
 		}
 
 		m_context = Context::CONTEXT_CONNECT;

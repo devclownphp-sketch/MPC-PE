@@ -52,4 +52,6 @@ public IUnknown {
 	STDMETHOD(SetAudioFilter1)(const char* str_filter) PURE;
 	STDMETHOD_(int, GetAudioFilterState)() PURE;
 	STDMETHOD(SetAudioFiltersNotForStereo) (bool bDisableForStereo) PURE;
+	STDMETHOD(SetPeAudioDsp) (int iEqPreset, bool bNightMode, bool bLoudnessNorm) PURE;
+	STDMETHOD(SetPeAudioDspEx) (double dPitchSpeedRate, bool bPreservePitch, float fReplayGainLinear, double dClockSyncRatio) PURE;
 };

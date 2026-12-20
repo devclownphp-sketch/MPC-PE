@@ -21,6 +21,7 @@
 
 #include "stdafx.h"
 #include "MainFrm.h"
+#include "controls/DarkTheme.h"
 #include "./Controls/MenuEx.h"
 #include "DSUtil/SysVersion.h"
 #include "PlayerStatusBar.h"
@@ -116,52 +117,10 @@ void CPlayerStatusBar::Relayout()
 {
 	CAppSettings& s = AfxGetAppSettings();
 
-	if (!s.bUseDarkTheme) {
-		m_type.ShowWindow(/*SW_SHOW*/SW_HIDE);
-		m_status.ShowWindow(SW_SHOW);
-		m_time.ShowWindow(SW_SHOW);
-
-		BITMAP bm;
-		memset(&bm, 0, sizeof(bm));
-		if (m_bm.m_hObject) {
-			m_bm.GetBitmap(&bm);
-		}
-
-		CRect r, r2;
-		GetClientRect(r);
-
-		r.DeflateRect(/*2*/7, 5, bm.bmWidth + 8, 4);
-		int div = r.right - (m_time.IsWindowVisible() ? 140 : 0);
-
-		CString str;
-		m_time.GetWindowTextW(str);
-		if (CDC* pDC = m_time.GetDC()) {
-			CFont* pOld = pDC->SelectObject(&m_time.GetFont());
-			div = r.right - pDC->GetTextExtent(str).cx;
-			pDC->SelectObject(pOld);
-			m_time.ReleaseDC(pDC);
-		}
-
-		r2 = r;
-		r2.right = div - 2;
-		m_status.MoveWindow(&r2);
-
-		r2 = r;
-		r2.left = div;
-		m_time.MoveWindow(&r2);
-		m_time_rect = r2;
-
-		/*
-		GetClientRect(r);
-		r.SetRect(6, r.top+4, 22, r.bottom-4);
-		m_type.MoveWindow(r);
-		*/
-	} else {
-		m_type.ShowWindow(SW_HIDE);
-		m_status.ShowWindow(SW_HIDE);
-		m_time.ShowWindow(SW_HIDE);
-		s.strTimeOnSeekBar = GetStatusTimer();
-	}
+	m_type.ShowWindow(SW_HIDE);
+	m_status.ShowWindow(SW_HIDE);
+	m_time.ShowWindow(SW_HIDE);
+	s.strTimeOnSeekBar = GetStatusTimer();
 }
 
 void CPlayerStatusBar::Clear()
@@ -332,105 +291,79 @@ void CPlayerStatusBar::OnPaint()
 	}
 
 	CAppSettings& s = AfxGetAppSettings();
-
-	if (!s.bUseDarkTheme) {
-		if (m_bm.m_hObject) {
-			BITMAP bm;
-			m_bm.GetBitmap(&bm);
-			CDC memdc;
-			memdc.CreateCompatibleDC(&dc);
-			memdc.SelectObject(&m_bm);
-
-			CRect r;
-			GetClientRect(&r);
-			dc.BitBlt(r.right - bm.bmWidth - 1, (r.Height() - bm.bmHeight) / 2, bm.bmWidth, bm.bmHeight, &memdc, 0, 0, SRCCOPY);
-		}
-	} else {
-		CRect r;
-		GetClientRect(&r);
-
-		CDC memdc;
-		memdc.CreateCompatibleDC(&dc);
-
-		CBitmap bmPaint;
-		bmPaint.CreateCompatibleBitmap(&dc, r.Width(), r.Height());
-		memdc.SelectObject(&bmPaint);
-
-		// background
-		int R, G, B;
-
-		if (m_pMainFrame->m_BackGroundGradient.Size()) {
-			ThemeRGB(s.nThemeRed, s.nThemeGreen, s.nThemeBlue, R, G, B);
-			m_pMainFrame->m_BackGroundGradient.Paint(&dc, r, 55, s.nThemeBrightness, R, G, B);
-		} else {
-			int R2, G2, B2;
-			ThemeRGB(30, 35, 40, R, G, B);
-			ThemeRGB(0, 5, 10, R2, G2, B2);
-			GRADIENT_RECT gr = {0, 1};
-			TRIVERTEX tv[2] = {
-				{r.left, r.top, R * 256, G * 256, B * 256, 255 * 256},
-				{r.right, r.bottom, R2 * 256, G2 * 256, B2 * 256, 255 * 256},
-			};
-			memdc.GradientFill(tv, 2, &gr, 1, GRADIENT_FILL_RECT_V);
-		}
-
-		memdc.SetBkMode(TRANSPARENT);
-
-		CPen penPlayed1(PS_SOLID, 0, COLORREF(0));
-		memdc.SelectObject(&penPlayed1);
-		memdc.MoveTo(r.left, r.top + 1);
-		memdc.LineTo(r.right, r.top + 1);
-		memdc.MoveTo(r.left, r.top + 2);
-		memdc.LineTo(r.right, r.top + 2);
-
-		CPen penPlayed2(PS_SOLID, 0, ThemeRGB(50, 55, 60));
-		memdc.SelectObject(&penPlayed2);
-		memdc.MoveTo(r.left, r.top + 3);
-		memdc.LineTo(r.right, r.top + 3);
-
-		memdc.SetTextColor(ThemeRGB(165, 170, 175));
-
-		// texts
-		memdc.SelectObject(&m_font);
-
-		CString str = GetStatusTimer();
-		int strlen = str.GetLength();
-
-		s.strTimeOnSeekBar = str;
-
-		const LONG xOffset = 6;
-		const LONG yOffset = 3;
-
-		m_time_rect2.SetRectEmpty();
-		if (strlen > 0) {
-			const LONG textWidth = memdc.GetTextExtent(str).cx;
-
-			CRect rt = r;
-			m_time_rect2        = rt;
-			m_time_rect2.right  = rt.right;
-			m_time_rect2.top    = rt.top;
-			m_time_rect2.left   = rt.right - textWidth;
-			m_time_rect2.bottom = rt.bottom;
-
-			rt.right -= xOffset;
-			rt.top   += yOffset;
-
-			memdc.DrawText(str, strlen, &rt, DT_RIGHT | DT_VCENTER | DT_SINGLELINE);
-		}
-
-		m_status.GetWindowTextW(str);
-		strlen = str.GetLength();
-
-		if (strlen > 0) {
-			CRect rt = r;
-			rt.left += xOffset;
-			rt.top  += yOffset;
-
-			memdc.DrawText(str, strlen, &rt, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
-		}
-
-		dc.BitBlt(r.left, r.top, r.Width(), r.Height(), &memdc, 0, 0, SRCCOPY);
+	CRect r;
+	GetClientRect(&r);
+	if (r.IsRectEmpty()) {
+		return;
 	}
+
+	CDC memdc;
+	memdc.CreateCompatibleDC(&dc);
+
+	CBitmap bmPaint;
+	bmPaint.CreateCompatibleBitmap(&dc, r.Width(), r.Height());
+	CBitmap* pOldBmp = memdc.SelectObject(&bmPaint);
+
+	const COLORREF top = DarkTheme::PeSlotColor(33);
+	const COLORREF bot = DarkTheme::PeSlotColor(34);
+	const COLORREF divClr = DarkTheme::PeSlotColor(35);
+	const COLORREF txtClr = DarkTheme::PeSlotColor(36);
+
+	GRADIENT_RECT gr = { 0, 1 };
+	TRIVERTEX tv[2] = {
+		{ r.left, r.top, static_cast<COLOR16>(GetRValue(top) << 8), static_cast<COLOR16>(GetGValue(top) << 8), static_cast<COLOR16>(GetBValue(top) << 8), 0xFF00 },
+		{ r.right, r.bottom, static_cast<COLOR16>(GetRValue(bot) << 8), static_cast<COLOR16>(GetGValue(bot) << 8), static_cast<COLOR16>(GetBValue(bot) << 8), 0xFF00 },
+	};
+	memdc.GradientFill(tv, 2, &gr, 1, GRADIENT_FILL_RECT_V);
+
+	memdc.SetBkMode(TRANSPARENT);
+
+	CPen penDiv(PS_SOLID, 1, divClr);
+	CPen* pOldPen = memdc.SelectObject(&penDiv);
+	memdc.MoveTo(r.left, r.top);
+	memdc.LineTo(r.right, r.top);
+	memdc.SelectObject(pOldPen);
+
+	memdc.SetTextColor(txtClr);
+	CFont* pOldFont = memdc.SelectObject(&m_font);
+
+	CString str = GetStatusTimer();
+	int strlen = str.GetLength();
+	s.strTimeOnSeekBar = str;
+
+	const LONG xOffset = 7;
+	CRect rcContent = r;
+	rcContent.top += 1;
+
+	m_time_rect2.SetRectEmpty();
+	LONG timeReserved = 0;
+	if (strlen > 0) {
+		const LONG textWidth = memdc.GetTextExtent(str).cx;
+		timeReserved = textWidth + xOffset * 2;
+		CRect rt = rcContent;
+		m_time_rect2        = rt;
+		m_time_rect2.right  = rt.right;
+		m_time_rect2.top    = rt.top;
+		m_time_rect2.left   = rt.right - textWidth - xOffset;
+		m_time_rect2.bottom = rt.bottom;
+		rt.right -= xOffset;
+		memdc.DrawText(str, strlen, &rt, DT_RIGHT | DT_VCENTER | DT_SINGLELINE);
+	}
+
+	m_status.GetWindowTextW(str);
+	strlen = str.GetLength();
+	if (strlen > 0) {
+		CRect rt = rcContent;
+		rt.left += xOffset;
+		if (timeReserved > 0) {
+			rt.right = std::max(rt.left, rt.right - timeReserved);
+		}
+		memdc.DrawText(str, strlen, &rt, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
+	}
+
+	memdc.SelectObject(pOldFont);
+	dc.BitBlt(r.left, r.top, r.Width(), r.Height(), &memdc, 0, 0, SRCCOPY);
+	memdc.SelectObject(pOldBmp);
 }
 
 void CPlayerStatusBar::OnSize(UINT nType, int cx, int cy)

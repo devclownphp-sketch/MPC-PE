@@ -59,6 +59,7 @@ impl Drop for PooledConn {
 }
 
 type PoolKey = (String, u16, bool);
+type DnsCacheMap = HashMap<(String, u16), (Vec<SocketAddr>, Instant)>;
 
 #[derive(Clone)]
 pub struct HttpTransport {
@@ -66,7 +67,7 @@ pub struct HttpTransport {
     tls_config: Arc<rustls::ClientConfig>,
     connect_timeout: Duration,
     request_timeout: Duration,
-    dns_cache: Arc<Mutex<HashMap<(String, u16), (Vec<SocketAddr>, Instant)>>>,
+    dns_cache: Arc<Mutex<DnsCacheMap>>,
     conn_pool: Arc<Mutex<HashMap<PoolKey, Vec<PooledConn>>>>,
     last_ping_at: Arc<Mutex<Instant>>,
 }
@@ -315,6 +316,7 @@ impl HttpTransport {
         }
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn build_request(
         &self,
         method: &Method,
@@ -711,15 +713,14 @@ impl HttpTransport {
         let cache_key = (host_clean.to_ascii_lowercase(), port);
         {
             let cache = self.dns_cache.lock().unwrap_or_else(|e| e.into_inner());
-            if let Some((addrs, cached_at)) = cache.get(&cache_key) {
-                if cached_at.elapsed() < Duration::from_secs(60)
-                    && !addrs.is_empty()
-                    && addrs
-                        .iter()
-                        .all(|a| !is_forbidden_ip(a.ip(), self.policy.allow_local_targets))
-                {
-                    return Ok(addrs.clone());
-                }
+            if let Some((addrs, cached_at)) = cache.get(&cache_key)
+                && cached_at.elapsed() < Duration::from_secs(60)
+                && !addrs.is_empty()
+                && addrs
+                    .iter()
+                    .all(|a| !is_forbidden_ip(a.ip(), self.policy.allow_local_targets))
+            {
+                return Ok(addrs.clone());
             }
         }
 

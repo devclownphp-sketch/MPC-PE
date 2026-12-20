@@ -40,6 +40,43 @@ struct StreamMetricsInfo {
 	ULONGLONG pingMs = 0;
 };
 
+struct ScannedStreamItem {
+	CStringW url;
+	CStringW redactedUrl;
+	CStringW title;
+	CStringW source;
+	CStringW contentType;
+	bool hasContentLength = false;
+	ULONGLONG contentLength = 0;
+	bool hasDuration = false;
+	double durationSeconds = 0.0;
+	UINT32 videoWidth = 0;
+	UINT32 videoHeight = 0;
+	bool seekable = false;
+	CStringW resolvedUrl;
+	CStringW error;
+	ULONGLONG checkedAtMs = 0;
+	bool hasExpiredAt = false;
+	ULONGLONG expiredAtMs = 0;
+};
+
+struct ScanLinkInput {
+	CStringW url;
+	bool wasPlayable = false;
+	bool hasExpiredAt = false;
+	ULONGLONG expiredAtMs = 0;
+};
+
+struct ScanLinksReport {
+	int totalFound = 0;
+	int truncatedCount = 0;
+	int maxLinks = 50;
+	bool ytDlpAvailable = false;
+	CStringW ytDlpPath;
+	std::vector<ScannedStreamItem> playable;
+	std::vector<ScannedStreamItem> notPlayable;
+};
+
 class CStreamClient
 {
 public:
@@ -55,7 +92,21 @@ public:
 		const CStringW& extraHeaders,
 		StreamMetadataInfo& outMeta,
 		CStringW& outError,
+		const std::atomic<bool>* cancelFlag = nullptr,
+		bool ytDlpEnabled = false,
+		const CStringW& ytDlpPath = L"");
+
+	static bool ScanLinks(
+		const CStringW& text,
+		const CStringW& filePath,
+		const std::vector<ScanLinkInput>& prevEntries,
+		bool ytDlpEnabled,
+		const CStringW& ytDlpPath,
+		ScanLinksReport& outReport,
+		CStringW& outError,
 		const std::atomic<bool>* cancelFlag = nullptr);
+
+	static int CountLikelyHttpUrls(const CStringW& text);
 
 	bool StartSession(
 		const CStringW& url,
@@ -65,10 +116,19 @@ public:
 		StreamMetadataInfo& outMeta,
 		CStringW& outError,
 		const std::atomic<bool>* cancelFlag = nullptr,
-		ULONGLONG maxRxBytesPerSec = 0);
+		ULONGLONG maxRxBytesPerSec = 0,
+		bool ytDlpEnabled = false,
+		const CStringW& ytDlpPath = L"");
+
+	bool StartArchiveSession(
+		const CStringW& archivePath,
+		CStringW& outBridgeUrl,
+		StreamMetadataInfo& outMeta,
+		CStringW& outError);
 
 	bool PollStatus(StreamMetricsInfo& outMetrics, StreamMetadataInfo* outMeta = nullptr);
 	bool SetBandwidthLimit(ULONGLONG bytesPerSec);
+	bool SetQualityMode(const CStringW& mode);
 	void StopSession();
 	bool IsRunning() const;
 	bool IsBridgeUrl(const CStringW& url) const;

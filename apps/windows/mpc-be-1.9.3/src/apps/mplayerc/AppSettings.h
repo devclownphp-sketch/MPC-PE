@@ -782,6 +782,19 @@ public:
 	UINT			nCS; // Control state for toolbars
 	bool			bStreamHudVisible;
 	UINT			uStreamHudMask;
+	int				nStreamHudPos;
+	int				nStreamSeekCoalesceMs;
+	int				nPeThemeMode;
+	bool			bPeAutoProfiles;
+	bool			bPeAutoSkipChapters;
+	int				nPeEqPreset;
+	bool			bPeNightMode;
+	bool			bPeLoudnessNorm;
+	bool			bPeIpcEnabled;
+	int				nPeHdrSubNits;
+	bool			bPeWatchLater;
+	bool			bPeSmartTrackRules;
+	bool			bPePitchSpeed;
 	// Language
 	int				iLanguage;
 	int				iCurrentLanguage;

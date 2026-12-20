@@ -72,10 +72,15 @@ public:
 
 	COLORREF m_clrFaceABGR_Old;
 	COLORREF m_clrOutlineABGR_Old;
+	bool m_bOrigUseDarkTheme = true;
+	bool m_bOrigDarkMenu = true;
+	bool m_bOrigDarkTitle = true;
+	bool m_bOrigDarkDialogs = true;
 
 protected:
 	virtual void DoDataExchange(CDataExchange* pDX);
 	virtual BOOL OnInitDialog();
+	virtual BOOL OnSetActive();
 	virtual BOOL OnApply();
 	void OnCancel();
 

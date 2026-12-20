@@ -2303,7 +2303,7 @@ bool CMatroskaSplitterFilter::DemuxLoop()
 		p->rtStop -= rtOffset;
 	};
 
-	if (m_Cluster_seek_rt > 0 && m_bSupportSubtitlesCueDuration) {
+	if (m_Cluster_seek_rt > 0 && m_bSupportSubtitlesCueDuration && !m_pFile->IsURL()) {
 		std::unique_ptr<CMatroskaNode> pCluster = m_pSegment->Child(MATROSKA_ID_CLUSTER);
 		if (pCluster) {
 			bool bBreak = false;

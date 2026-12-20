@@ -19,7 +19,7 @@ fn default_log_path() -> Option<PathBuf> {
         .ok()
         .and_then(|p| p.parent().map(Path::to_path_buf))
         .or_else(|| std::env::current_dir().ok())?;
-    Some(base_dir.join("logs").join("mpc-be-stream.log"))
+    Some(base_dir.join("logs").join("mpc-pe.log"))
 }
 
 pub fn init_logger() {
@@ -60,9 +60,17 @@ fn open_rotated_log(path: &Path) -> Option<File> {
     if let Some(parent) = path.parent() {
         let _ = fs::create_dir_all(parent);
     }
-    if let Ok(meta) = fs::metadata(path) {
+    if let Ok(meta) = fs::symlink_metadata(path) {
+        if meta.file_type().is_symlink() || !meta.is_file() {
+            return None;
+        }
         if meta.len() >= MAX_LOG_BYTES {
             let backup = path.with_extension("prev.log");
+            if let Ok(bmeta) = fs::symlink_metadata(&backup)
+                && bmeta.file_type().is_symlink()
+            {
+                return None;
+            }
             let _ = fs::remove_file(&backup);
             let _ = fs::rename(path, backup);
         }
@@ -85,11 +93,8 @@ pub fn log_action(component: &str, message: &str) {
     let Some(mut file) = open_rotated_log(path) else {
         return;
     };
-    let clean_msg = message.replace('\r', " ").replace('\n', " ");
+    let clean_msg = message.replace(['\r', '\n'], " ");
     let ts = format_timestamp_utc();
     let pid = std::process::id();
-    let _ = writeln!(
-        file,
-        "[{ts}] [pid:{pid}] [stream-core:{component}] {clean_msg}"
-    );
+    let _ = writeln!(file, "[{ts}] [pid:{pid}] [mpc-pe:{component}] {clean_msg}");
 }

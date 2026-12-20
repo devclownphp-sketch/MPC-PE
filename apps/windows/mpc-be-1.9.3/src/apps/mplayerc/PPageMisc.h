@@ -32,6 +32,9 @@ private:
 	int m_nJumpDistS = 0;
 	int m_nJumpDistM = 0;
 	int m_nJumpDistL = 0;
+	int m_nOrigJumpDistS = 0;
+	int m_nOrigJumpDistM = 0;
+	int m_nOrigJumpDistL = 0;
 
 	BOOL m_fDontUseSearchInFolder    = FALSE;
 	BOOL m_fPreventMinimize          = FALSE;
@@ -58,6 +61,7 @@ public:
 protected:
 	virtual void DoDataExchange(CDataExchange* pDX);
 	virtual BOOL OnInitDialog();
+	virtual BOOL OnSetActive();
 	virtual BOOL OnApply();
 
 	DECLARE_MESSAGE_MAP()

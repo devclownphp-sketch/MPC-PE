@@ -20,6 +20,7 @@
 
 #include "stdafx.h"
 #include "MainFrm.h"
+#include "controls/DarkTheme.h"
 #include "DSUtil/FileHandle.h"
 #include "WicUtils.h"
 #include "PlayerFlyBar.h"
@@ -120,7 +121,7 @@ int CFlyBar::OnCreate(LPCREATESTRUCT lpCreateStruct)
 int CFlyBar::GetStatsWidth() const
 {
 	const CAppSettings& s = AfxGetAppSettings();
-	if (!s.bStreamHudVisible || (s.uStreamHudMask & 0x1FU) == 0) {
+	if (!s.bStreamHudVisible || s.nStreamHudPos != 1 || (s.uStreamHudMask & 0x1FU) == 0) {
 		return 0;
 	}
 	int topItems = ((s.uStreamHudMask & 0x01U) ? 1 : 0) + ((s.uStreamHudMask & 0x02U) ? 1 : 0);
@@ -190,7 +191,7 @@ void CFlyBar::DrawTelemetry(CDC *pDC, int width, int height)
 		return;
 	}
 	const CAppSettings& s = AfxGetAppSettings();
-	if (!s.bStreamHudVisible || (s.uStreamHudMask & 0x1FU) == 0) {
+	if (!s.bStreamHudVisible || s.nStreamHudPos != 1 || (s.uStreamHudMask & 0x1FU) == 0) {
 		return;
 	}
 	const int btnStripW = (iw * 9) + 12;
@@ -232,35 +233,12 @@ void CFlyBar::DrawTelemetry(CDC *pDC, int width, int height)
 	CStringW botText;
 	if (m_pMainFrame->IsStreamSessionActive()) {
 		const StreamMetricsInfo& m = m_pMainFrame->GetActiveStreamMetrics();
-		const StreamMetadataInfo& meta = m_pMainFrame->GetActiveStreamMeta();
 		const double rxMbps = (m.rxBytesPerSec * 8.0) / 1000000.0;
 		const double rxMBs = m.rxBytesPerSec / 1000000.0;
 		const double txKBs = m.txBytesPerSec / 1000.0;
 		const double bufMB = static_cast<double>(m.bufferedBytes) / 1000000.0;
-		const double fwdMB = static_cast<double>(m.aheadBytes) / 1000000.0;
 
-		ULONGLONG durSec = m_pMainFrame->GetActiveDurationSeconds();
-		if (durSec == 0 && meta.hasDuration && meta.durationSeconds > 1.0) {
-			durSec = static_cast<ULONGLONG>(meta.durationSeconds);
-		}
-		CStringW fwdTimeStr(L"");
-		if (durSec > 0 && meta.contentLength > 0 && m.aheadBytes > 0) {
-			const double avgBps = static_cast<double>(meta.contentLength) / static_cast<double>(durSec);
-			if (avgBps > 1000.0) {
-				const ULONGLONG fwdSec = static_cast<ULONGLONG>(static_cast<double>(m.aheadBytes) / avgBps);
-				if (fwdSec >= 60) {
-					fwdTimeStr.Format(L" (%llum%02llus)", fwdSec / 60ULL, fwdSec % 60ULL);
-				} else {
-					fwdTimeStr.Format(L" (%llus)", fwdSec);
-				}
-			}
-		}
-		CStringW fwdStr;
-		if (fwdMB >= 1000.0) {
-			fwdStr.Format(L"%.2fG%s", fwdMB / 1000.0, fwdTimeStr.GetString());
-		} else {
-			fwdStr.Format(L"%.0fM%s", fwdMB, fwdTimeStr.GetString());
-		}
+		const CStringW fwdStr = m_pMainFrame->FormatStreamFwdString();
 
 		if (showDl) {
 			CStringW sDl;
@@ -288,31 +266,35 @@ void CFlyBar::DrawTelemetry(CDC *pDC, int width, int height)
 			appendPart(botText, sBuf);
 		}
 
+		const COLORREF clrTop = DarkTheme::PeSlotColor(38);
+		const COLORREF clrBot = DarkTheme::PeSlotColor(39);
 		if (!topText.IsEmpty() && botText.IsEmpty()) {
-			pDC->SetTextColor(RGB(110, 235, 130));
+			pDC->SetTextColor(clrTop);
 			pDC->DrawTextW(topText, CRect(6, 2, textRight, height - 2), DT_RIGHT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
 		} else if (topText.IsEmpty() && !botText.IsEmpty()) {
-			pDC->SetTextColor(RGB(185, 215, 240));
+			pDC->SetTextColor(clrBot);
 			pDC->DrawTextW(botText, CRect(6, 2, textRight, height - 2), DT_RIGHT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
 		} else {
-			pDC->SetTextColor(RGB(110, 235, 130));
+			pDC->SetTextColor(clrTop);
 			pDC->DrawTextW(topText, rcTop, DT_RIGHT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
 
-			pDC->SetTextColor(RGB(185, 215, 240));
+			pDC->SetTextColor(clrBot);
 			pDC->DrawTextW(botText, rcBot, DT_RIGHT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
 		}
 	} else {
-		topText = L"MPC-BE Stream (@code_ec) | t.me/code_ec";
+		topText = L"MPC-PE Pink Edition (@code_ec) | t.me/code_ec";
 		if (showDl)   appendPart(botText, L"DL 0.0 Mbps");
 		if (showFwd)  appendPart(botText, L"Fwd 0M");
 		if (showPing) appendPart(botText, L"Ping --");
 		if (showUl)   appendPart(botText, L"UL 0K");
 		if (showBuf)  appendPart(botText, L"Buf 0M");
 
-		pDC->SetTextColor(RGB(190, 190, 190));
+		const COLORREF clrIdleTop = DarkTheme::PeSlotColor(38);
+		const COLORREF clrIdleBot = DarkTheme::PeSlotColor(39);
+		pDC->SetTextColor(clrIdleTop);
 		pDC->DrawTextW(topText, rcTop, DT_RIGHT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
 
-		pDC->SetTextColor(RGB(130, 130, 130));
+		pDC->SetTextColor(clrIdleBot);
 		pDC->DrawTextW(botText, rcBot, DT_RIGHT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
 	}
 
@@ -455,7 +437,7 @@ void CFlyBar::UpdateWnd(CPoint point)
 		if (point.x < statsRight && m_pMainFrame && m_pMainFrame->IsStreamSessionActive()) {
 			const StreamMetricsInfo& m = m_pMainFrame->GetActiveStreamMetrics();
 			str2.Format(
-				L"MPC-BE Stream (@code_ec - t.me/code_ec) | Ping: %llums | DL: %.1f Mbps (%.2f MB/s) | UL: %.1f KB/s | Buf: %.1f MB",
+				L"MPC-PE Pink Edition (@code_ec - t.me/code_ec) | Ping: %llums | DL: %.1f Mbps (%.2f MB/s) | UL: %.1f KB/s | Buf: %.1f MB",
 				m.pingMs,
 				(m.rxBytesPerSec * 8.0) / 1000000.0,
 				m.rxBytesPerSec / 1000000.0,

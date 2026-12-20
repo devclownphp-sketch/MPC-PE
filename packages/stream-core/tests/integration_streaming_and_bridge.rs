@@ -76,36 +76,35 @@ async fn spawn_mock_server(behavior: MockBehavior) -> SocketAddr {
                 let svc = service_fn(move |req: Request<Incoming>| {
                     let b = b.clone();
                     async move {
-                        if let Some(auth) = req.headers().get(http::header::AUTHORIZATION) {
-                            if let Ok(s) = auth.to_str() {
-                                b.observed_auth_headers.lock().await.push(s.to_string());
-                            }
+                        if let Some(auth) = req.headers().get(http::header::AUTHORIZATION)
+                            && let Ok(s) = auth.to_str()
+                        {
+                            b.observed_auth_headers.lock().await.push(s.to_string());
                         }
 
-                        if let Some(target) = &b.redirect_to {
-                            if req.uri().path() == "/redir" {
-                                return Ok::<_, Infallible>(
-                                    Response::builder()
-                                        .status(StatusCode::FOUND)
-                                        .header(http::header::LOCATION, target.as_str())
-                                        .body(Full::new(Bytes::new()))
-                                        .expect("resp"),
-                                );
-                            }
+                        if let Some(target) = &b.redirect_to
+                            && req.uri().path() == "/redir"
+                        {
+                            return Ok::<_, Infallible>(
+                                Response::builder()
+                                    .status(StatusCode::FOUND)
+                                    .header(http::header::LOCATION, target.as_str())
+                                    .body(Full::new(Bytes::new()))
+                                    .expect("resp"),
+                            );
                         }
 
                         let remaining_503 = b.fail_503_count.load(Ordering::SeqCst);
                         if remaining_503 > 0
                             && *req.method() == Method::GET
                             && req.headers().contains_key(http::header::RANGE)
+                            && b.fail_503_count.fetch_sub(1, Ordering::SeqCst) > 0
                         {
-                            if b.fail_503_count.fetch_sub(1, Ordering::SeqCst) > 0 {
-                                return Ok(Response::builder()
-                                    .status(StatusCode::SERVICE_UNAVAILABLE)
-                                    .header(http::header::RETRY_AFTER, "0")
-                                    .body(Full::new(Bytes::new()))
-                                    .expect("resp"));
-                            }
+                            return Ok(Response::builder()
+                                .status(StatusCode::SERVICE_UNAVAILABLE)
+                                .header(http::header::RETRY_AFTER, "0")
+                                .body(Full::new(Bytes::new()))
+                                .expect("resp"));
                         }
 
                         let etag = b.etag.lock().await.clone();
@@ -609,4 +608,61 @@ async fn hot_start_bounds_initial_preload_window_and_throttle() {
     let data = session.read_range(0, 65536).await.expect("read chunk 0");
     assert_eq!(data, synthetic_slice(0, 65536));
     session.cancel();
+}
+
+#[cfg(windows)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn local_bridge_exposes_real_win32_shared_memory_slab() {
+    let total_10gb: u64 = 10_000_000_000;
+    let upstream = spawn_mock_server(MockBehavior::new(total_10gb)).await;
+
+    let mut cfg = SessionConfig::new(format!(
+        "http://127.0.0.1:{}/shm_movie.mkv",
+        upstream.port()
+    ));
+    cfg.policy.allow_local_targets = true;
+    cfg.chunk_size = 256 * 1024;
+    cfg.max_buffer_bytes = 32 * 1024 * 1024;
+    cfg.read_ahead_chunks = 8;
+
+    let session = StreamSession::open(cfg).await.expect("open 10gb session");
+    let bridge = LocalBridge::start(session, "shm_movie.mkv")
+        .await
+        .expect("start bridge with SHM");
+
+    assert!(bridge.shm_mapping_name().is_some());
+    let token = pe_shm_bridge::extract_stream_token_from_loopback_url(&bridge.bridge_url())
+        .expect("extract loopback token");
+
+    let (head_bytes, hit_seq, tail_bytes) = tokio::task::spawn_blocking(move || {
+        let mut client = pe_shm_win::WinShmClient::open(&token).expect("open Win32 SHM");
+        assert_eq!(client.total_size(), total_10gb);
+
+        let mut head = vec![0u8; 64 * 1024];
+        let (n1, _hit1) = client.read_at(0, &mut head, 5000).expect("shm read head");
+        assert_eq!(n1, head.len());
+
+        let mut next = vec![0u8; 64 * 1024];
+        let (n2, hit2) = client
+            .read_at(64 * 1024, &mut next, 5000)
+            .expect("shm read sequential");
+        assert_eq!(n2, next.len());
+
+        let tail_off = total_10gb - 4096;
+        let mut tail = vec![0u8; 4096];
+        let (n3, _) = client
+            .read_at(tail_off, &mut tail, 5000)
+            .expect("shm read tail");
+        assert_eq!(n3, tail.len());
+
+        (head, hit2, tail)
+    })
+    .await
+    .expect("shm worker join");
+
+    assert_eq!(head_bytes, synthetic_slice(0, 64 * 1024));
+    assert!(hit_seq);
+    assert_eq!(tail_bytes, synthetic_slice(total_10gb - 4096, 4096));
+
+    bridge.shutdown().await;
 }

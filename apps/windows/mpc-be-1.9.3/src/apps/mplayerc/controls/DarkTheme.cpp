@@ -1,4 +1,4 @@
-﻿/*
+/*
  * (C) 2026 see Authors.txt
  *
  * This file is part of MPC-BE.
@@ -325,9 +325,9 @@ namespace DarkTheme
 					pDC->FillSolidRect(rc, FaceColor()); // dialog bg behind the rounded corners
 
 					const COLORREF face = ButtonFaceColor(disabled, pressed, hot);
-					const COLORREF border = disabled ? Shade(FaceColor(), 38)
-										  : isDef    ? RGB(76, 194, 255)
-													 : Shade(FaceColor(), 62);
+					const COLORREF border = disabled ? DisabledTextColor()
+										  : isDef    ? AccentColor()
+													 : CtrlBorderColor();
 
 					CBrush brFace(face);
 					CPen   penBd(PS_SOLID, 1, border);
@@ -848,10 +848,10 @@ namespace DarkTheme
 					const bool pressed  = ::GetPropW(hWnd, L"MPC_TB_PRESSED") != nullptr;
 					const bool hover    = ::GetPropW(hWnd, L"MPC_TB_HOVER")   != nullptr;
 					COLORREF thumbClr;
-					if (disabled)     { thumbClr = RGB(90, 95, 100); } // fixed, like the celeste below: a tinted thumb vanished at a black theme
-					else if (pressed) { thumbClr = RGB(150, 224, 255); } // brightest while dragging
-					else if (hover)   { thumbClr = RGB(115, 210, 255); } // lighter on hover
-					else              { thumbClr = RGB(76, 194, 255); }  // celeste
+					if (disabled)     { thumbClr = DisabledTextColor(); }
+					else if (pressed) { thumbClr = PeSlotColor(12); }
+					else if (hover)   { thumbClr = PeSlotColor(12); }
+					else              { thumbClr = AccentColor(); }
 					pDC->FillSolidRect(th, thumbClr);
 
 					// Keyboard-focus marker: sliders had none, so tabbing onto one (Interface brightness/R/G/B)
@@ -1550,7 +1550,8 @@ namespace DarkTheme
 					? (::SendMessageW(h, LB_GETSEL, i, 0) > 0)
 					: (i == curSel);
 				if (sel) {
-					HBRUSH hi = ::CreateSolidBrush(::GetSysColor(COLOR_HIGHLIGHT));
+					const COLORREF selBg = SelectionBgColor();
+					HBRUSH hi = ::CreateSolidBrush(selBg);
 					::FillRect(mem, &rcItem, hi);
 					::DeleteObject(hi);
 				}
@@ -1558,8 +1559,9 @@ namespace DarkTheme
 				if (len > 0 && len < _countof(text)) {
 					text[0] = L'\0';
 					if (::SendMessageW(h, LB_GETTEXT, i, reinterpret_cast<LPARAM>(text)) != LB_ERR) {
-						::SetTextColor(mem, disabled ? RGB(110, 115, 120)
-							: sel ? ::GetSysColor(COLOR_HIGHLIGHTTEXT) : TextColor());
+						const COLORREF selFg = SelectionTextColor();
+						::SetTextColor(mem, disabled ? DisabledTextColor()
+							: sel ? selFg : TextColor());
 						RECT rcText = rcItem;
 						rcText.left += pad - scrollX;
 						rcText.right -= pad;
@@ -2032,26 +2034,199 @@ namespace DarkTheme
 	// dialog tints in real time to match the player. The TEXT colour is deliberately FIXED (not
 	// run through ThemeRGB) so it stays readable wherever the sliders are, instead of being
 	// driven to black when a channel is lowered.
-	COLORREF FaceColor()       { return DialogThemeRGB(22, 27, 32); }
-	COLORREF TextColor()       { return RGB(190, 195, 200); }
-	// Sunken interiors (edits, list boxes, the combo field, the slider groove) sit a little darker than
-	// the background - or lighter, if the theme is so dark there is no room to go down.
-	COLORREF CtrlBackColor()   { return Shade(FaceColor(), -12); }
-	// The shared outline for every control: edits, drop-downs, spins, colour wells, group boxes, tabs,
-	// list/tree borders, header separators and the slider channel. Offset from the background rather
-	// than tinted, so the outline survives a theme colour set to (or near) black, where a tinted one
-	// collapsed onto the background and every boundary in the dialog disappeared. A little stronger
-	// than the old value, since low contrast was the complaint that prompted this.
-	COLORREF CtrlBorderColor() { return Shade(FaceColor(), 22); }
-	COLORREF ButtonFaceColor(bool bDisabled, bool bPressed, bool bHot) {
-		return bDisabled ? Shade(FaceColor(), 16)
-			 : bPressed  ? Shade(FaceColor(), 14)
-			 : bHot      ? Shade(FaceColor(), 40)
-						 : Shade(FaceColor(), 28);
+	namespace {
+		using PeThemeColorBgrFn = uint32_t(__cdecl*)(uint8_t, uint32_t);
+		HMODULE g_hPeThemeFfi = nullptr;
+		PeThemeColorBgrFn g_fnPeThemeColor = nullptr;
+		bool g_bPeThemeChecked = false;
+
+		void EnsurePeThemeFfi() {
+			if (g_bPeThemeChecked) {
+				return;
+			}
+			g_bPeThemeChecked = true;
+			const CStringW path = GetProgramDir() + L"pe_ffi.dll";
+			g_hPeThemeFfi = ::LoadLibraryExW(path, nullptr, LOAD_WITH_ALTERED_SEARCH_PATH);
+			if (g_hPeThemeFfi) {
+				g_fnPeThemeColor = reinterpret_cast<PeThemeColorBgrFn>(::GetProcAddress(g_hPeThemeFfi, "pe_theme_color_bgr"));
+			}
+		}
+
+		COLORREF FallbackPeSlot(int mode, UINT slot) {
+			if (mode == 1) {
+				switch (slot) {
+				case 0: return RGB(244, 246, 249);
+				case 1: return RGB(245, 247, 250);
+				case 3: return RGB(255, 255, 255);
+				case 4: return RGB(196, 204, 214);
+				case 5: return RGB(226, 230, 236);
+				case 6: return RGB(250, 251, 253);
+				case 7: return RGB(240, 243, 248);
+				case 8: return RGB(24, 27, 32);
+				case 9: return RGB(78, 86, 98);
+				case 10: return RGB(136, 144, 156);
+				case 11: return RGB(20, 102, 198);
+				case 12: return RGB(14, 82, 166);
+				case 13: return RGB(22, 104, 198);
+				case 14: return RGB(255, 255, 255);
+				case 16: return RGB(236, 240, 245);
+				case 17: return RGB(222, 229, 238);
+				case 18: return RGB(206, 216, 228);
+				case 19: return RGB(238, 240, 243);
+				default: return RGB(245, 247, 250);
+				}
+			}
+			if (mode == 3) {
+				switch (slot) {
+				case 0: return RGB(255, 236, 245);
+				case 1: return RGB(255, 246, 250);
+				case 3: return RGB(255, 255, 255);
+				case 4: return RGB(224, 174, 200);
+				case 5: return RGB(244, 218, 232);
+				case 6: return RGB(255, 226, 241);
+				case 7: return RGB(255, 248, 252);
+				case 8: return RGB(36, 16, 28);
+				case 9: return RGB(102, 56, 82);
+				case 10: return RGB(158, 120, 140);
+				case 11: return RGB(196, 24, 108);
+				case 12: return RGB(164, 18, 90);
+				case 13: return RGB(194, 26, 108);
+				case 14: return RGB(255, 255, 255);
+				case 16: return RGB(252, 232, 242);
+				case 17: return RGB(248, 210, 230);
+				case 18: return RGB(240, 190, 216);
+				case 19: return RGB(248, 238, 243);
+				default: return RGB(255, 246, 250);
+				}
+			}
+			if (mode == 2) {
+				switch (slot) {
+				case 0: return RGB(27, 19, 24);
+				case 1: return RGB(24, 18, 22);
+				case 3: return RGB(36, 26, 33);
+				case 4: return RGB(98, 62, 82);
+				case 5: return RGB(48, 34, 43);
+				case 6: return RGB(42, 24, 35);
+				case 7: return RGB(24, 18, 22);
+				case 8: return RGB(248, 236, 243);
+				case 9: return RGB(196, 164, 182);
+				case 10: return RGB(134, 108, 122);
+				case 11: return RGB(255, 92, 168);
+				case 12: return RGB(255, 130, 190);
+				case 13: return RGB(156, 38, 98);
+				case 14: return RGB(255, 246, 251);
+				case 16: return RGB(48, 34, 43);
+				case 17: return RGB(68, 44, 58);
+				case 18: return RGB(38, 26, 34);
+				case 19: return RGB(34, 26, 31);
+				default: return RGB(24, 18, 22);
+				}
+			}
+			switch (slot) {
+			case 0: return RGB(26, 30, 34);
+			case 1: return RGB(24, 28, 32);
+			case 3: return RGB(18, 22, 26);
+			case 4: return RGB(58, 66, 74);
+			case 5: return RGB(38, 43, 49);
+			case 6: return RGB(30, 35, 40);
+			case 7: return RGB(24, 28, 32);
+			case 8: return RGB(226, 231, 236);
+			case 9: return RGB(152, 162, 174);
+			case 10: return RGB(108, 116, 124);
+			case 11: return RGB(82, 164, 245);
+			case 12: return RGB(112, 184, 255);
+			case 13: return RGB(34, 96, 168);
+			case 14: return RGB(248, 251, 255);
+			case 16: return RGB(42, 48, 54);
+			case 17: return RGB(56, 64, 72);
+			case 18: return RGB(32, 37, 42);
+			case 19: return RGB(32, 36, 40);
+			default: return RGB(24, 28, 32);
+			}
+		}
 	}
-	// Grid lines stay subtler than the control outlines, as the name of the game is separating rows
-	// without drawing a table.
-	COLORREF GridlineColor()   { return Shade(FaceColor(), 11); }
+
+	COLORREF PeSlotColor(UINT slot) {
+		const int mode = std::clamp(AfxGetAppSettings().nPeThemeMode, 0, 3);
+		EnsurePeThemeFfi();
+		if (g_fnPeThemeColor) {
+			return static_cast<COLORREF>(g_fnPeThemeColor(static_cast<uint8_t>(mode), slot));
+		}
+		return FallbackPeSlot(mode, slot);
+	}
+
+	bool IsLightPeTheme() {
+		const CAppSettings& s = AfxGetAppSettings();
+		return !s.bUseDarkTheme && (s.nPeThemeMode == 1 || s.nPeThemeMode == 3);
+	}
+
+	bool IsPePinkTheme() {
+		const int mode = std::clamp(AfxGetAppSettings().nPeThemeMode, 0, 3);
+		return mode == 2 || mode == 3;
+	}
+
+	COLORREF AccentColor()        { return PeSlotColor(11); }
+	COLORREF SelectionBgColor()   { return PeSlotColor(13); }
+	COLORREF SelectionTextColor() { return PeSlotColor(14); }
+	COLORREF SecondaryTextColor() { return PeSlotColor(9); }
+	COLORREF DisabledTextColor()  { return PeSlotColor(10); }
+
+	COLORREF FaceColor() {
+		return PeSlotColor(1);
+	}
+	COLORREF TextColor() {
+		return PeSlotColor(8);
+	}
+	COLORREF CtrlBackColor() {
+		return PeSlotColor(3);
+	}
+	COLORREF CtrlBorderColor() {
+		return PeSlotColor(4);
+	}
+	COLORREF ButtonFaceColor(bool bDisabled, bool bPressed, bool bHot) {
+		return bDisabled ? PeSlotColor(19)
+			 : bPressed  ? PeSlotColor(18)
+			 : bHot      ? PeSlotColor(17)
+						 : PeSlotColor(16);
+	}
+	COLORREF GridlineColor() { return PeSlotColor(5); }
+
+	void ApplyLightCaption(HWND hWnd) {
+		if (!hWnd || !IsLightPeTheme()) {
+			return;
+		}
+		BOOL bDark = FALSE;
+		if (FAILED(DwmSetWindowAttribute(hWnd, 20, &bDark, sizeof(bDark)))) {
+			DwmSetWindowAttribute(hWnd, 19, &bDark, sizeof(bDark));
+		}
+		if (SysVersion::IsWin11orLater()) {
+			COLORREF cap = PeSlotColor(0);
+			DwmSetWindowAttribute(hWnd, 35, &cap, sizeof(cap));
+		}
+	}
+
+	void PaintPeBackground(CDC* pDC, const CRect& rc, bool headerRibbon) {
+		if (!pDC || rc.IsRectEmpty()) {
+			return;
+		}
+		const int mode = std::clamp(AfxGetAppSettings().nPeThemeMode, 0, 3);
+		if (mode == 3) {
+			const COLORREF top = PeSlotColor(6);
+			const COLORREF bot = PeSlotColor(1);
+			const int bandH = headerRibbon ? std::min(rc.Height(), 68) : rc.Height();
+			TRIVERTEX tv[2] = {
+				{ rc.left, rc.top, static_cast<COLOR16>(GetRValue(top) << 8), static_cast<COLOR16>(GetGValue(top) << 8), static_cast<COLOR16>(GetBValue(top) << 8), 0xFF00 },
+				{ rc.right, rc.top + bandH, static_cast<COLOR16>(GetRValue(bot) << 8), static_cast<COLOR16>(GetGValue(bot) << 8), static_cast<COLOR16>(GetBValue(bot) << 8), 0xFF00 }
+			};
+			GRADIENT_RECT gr = { 0, 1 };
+			pDC->GradientFill(tv, 2, &gr, 1, GRADIENT_FILL_RECT_V);
+			if (bandH < rc.Height()) {
+				pDC->FillSolidRect(rc.left, rc.top + bandH, rc.Width(), rc.Height() - bandH, bot);
+			}
+			return;
+		}
+		pDC->FillSolidRect(rc, FaceColor());
+	}
 
 	void AllowDarkModeForApp() {
 		if (!IsActive()) {
@@ -2118,8 +2293,8 @@ namespace DarkTheme
 		// Win11: tint the title-bar background with the same colour as the player's caption
 		// (ThemeRGB(45,50,55)), so the Options title matches the player and follows the sliders.
 		if (SysVersion::IsWin11orLater()) {
-			COLORREF cap = DialogThemeRGB(45, 50, 55);
-			DwmSetWindowAttribute(hWnd, 35 /*DWMWA_CAPTION_COLOR*/, &cap, sizeof(cap));
+			COLORREF cap = PeSlotColor(0);
+			DwmSetWindowAttribute(hWnd, 35, &cap, sizeof(cap));
 		}
 	}
 
@@ -2382,18 +2557,18 @@ namespace DarkTheme
 		}
 		LoadApi();
 		if (IsActive()) {
-			// Turned on at runtime: (re)apply to the sheet and every already-created page.
-			AllowDarkModeForApp();             // re-arm the process-wide force-dark (menus etc.)
-			EnableForWindow(hRoot);            // dark title bar (checks IsActive internally)
-			ApplyThemeToChildren(hRoot);       // recurses into all descendant controls
+			AllowDarkModeForApp();
+			EnableForWindow(hRoot);
+			ApplyThemeToChildren(hRoot);
+			RefreshColors(hRoot);
 		} else {
-			// Turned off at runtime: strip every subclass/override so everything goes light, and
-			// undo the process-wide force-dark so the main window's menus revert to light (they use
-			// the immersive dark menu theme, which otherwise stays dark until the app restarts).
 			DisallowDarkModeForApp();
 			DisableForWindow(hRoot);
 			UnclipChildren(hRoot);
 			EnumChildWindows(hRoot, StripThemeChildProc, 0);
+			if (IsLightPeTheme()) {
+				ApplyLightCaption(hRoot);
+			}
 		}
 		::RedrawWindow(hRoot, nullptr, nullptr,
 			RDW_INVALIDATE | RDW_ERASE | RDW_FRAME | RDW_ALLCHILDREN | RDW_UPDATENOW);
@@ -2429,22 +2604,21 @@ namespace DarkTheme
 		if (IsActive()) {
 			if (!bThemed) {
 				ThemeDialog(hDlg);
+			} else {
+				EnableForWindow(hDlg);
+				ApplyThemeToChildren(hDlg);
+				RefreshColors(hDlg);
 			}
 			return;
 		}
 		if (!bThemed) {
 			return;
 		}
-		// Turned off: the dialog keeps living, so undo ThemeDialog completely - the dialog's own
-		// background/colour subclass (it paints dark unconditionally), every child override, and the
-		// per-window dark-mode flag - then repaint frame and children.
 		LoadApi();
 		RemoveWindowSubclass(hDlg, DialogSubclassProc, kDialogSubclassId);
 		UnclipChildren(hDlg);
 		EnumChildWindows(hDlg, StripThemeChildProc, 0);
-		if (g_bApiOk && pAllowDarkModeForWindow) {
-			pAllowDarkModeForWindow(hDlg, false);
-		}
+		DisableForWindow(hDlg);
 		::RedrawWindow(hDlg, nullptr, nullptr,
 			RDW_INVALIDATE | RDW_ERASE | RDW_FRAME | RDW_ALLCHILDREN | RDW_UPDATENOW);
 	}
@@ -2472,8 +2646,8 @@ namespace DarkTheme
 		}, 0);
 		// Also re-tint the title bar (Win11) so the caption follows the sliders, like the player's.
 		if (SysVersion::IsWin11orLater()) {
-			COLORREF cap = DialogThemeRGB(45, 50, 55);
-			DwmSetWindowAttribute(hRoot, 35 /*DWMWA_CAPTION_COLOR*/, &cap, sizeof(cap));
+			COLORREF cap = PeSlotColor(0);
+			DwmSetWindowAttribute(hRoot, 35, &cap, sizeof(cap));
 		}
 		::RedrawWindow(hRoot, nullptr, nullptr, RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN);
 	}
@@ -2642,7 +2816,7 @@ namespace DarkTheme
 	}
 
 	HBRUSH OnCtlColor(CDC* pDC, UINT nCtlColor) {
-		if (!IsActive() || !pDC) {
+		if ((!IsActive() && !IsLightPeTheme()) || !pDC) {
 			return nullptr;
 		}
 		EnsureBrushes();
@@ -2653,7 +2827,7 @@ namespace DarkTheme
 				pDC->SetTextColor(TextColor());
 				pDC->SetBkColor(g_clrCtrl);
 				return g_hbrCtrl;
-			default: // CTLCOLOR_DLG, CTLCOLOR_STATIC, CTLCOLOR_BTN, CTLCOLOR_MSGBOX, CTLCOLOR_SCROLLBAR
+			default:
 				pDC->SetTextColor(TextColor());
 				pDC->SetBkColor(g_clrFace);
 				return g_hbrFace;

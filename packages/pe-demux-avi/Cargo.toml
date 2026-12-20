@@ -1,0 +1,13 @@
+[package]
+name = "pe-demux-avi"
+version = "0.1.0"
+edition = "2024"
+license = "GPL-3.0-only"
+description = "Pure-Rust RIFF/AVI, WAV, FLAC, and Ogg header readers for MPC-PE (Pink Edition)"
+
+[lib]
+name = "pe_demux_avi"
+path = "src/lib.rs"
+
+[dependencies]
+pe-types = { path = "../pe-types" }

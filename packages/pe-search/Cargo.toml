@@ -1,0 +1,14 @@
+[package]
+name = "pe-search"
+version = "0.1.0"
+edition = "2024"
+license = "GPL-3.0-only"
+description = "Exact and fuzzy settings search engine for MPC-PE Options and Command Palette"
+
+[lib]
+name = "pe_search"
+path = "src/lib.rs"
+
+[dependencies]
+pe-types = { path = "../pe-types" }
+serde = { version = "1", features = ["derive"] }

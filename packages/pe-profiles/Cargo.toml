@@ -1,0 +1,17 @@
+[package]
+name = "pe-profiles"
+version = "0.1.0"
+edition = "2024"
+license = "GPL-3.0-only"
+description = "Smart auto-profiles rule engine and 1-click HLSL shader preset manager for MPC-PE (Pink Edition)"
+
+[lib]
+name = "pe_profiles"
+path = "src/lib.rs"
+
+[dependencies]
+pe-types = { path = "../pe-types" }
+serde = { version = "1", features = ["derive"] }
+
+[dev-dependencies]
+serde_json = "1"

@@ -15,6 +15,9 @@ pub struct ContainerMetadata {
     pub subtitle_tracks: Vec<String>,
 }
 
+pub const PINNED_HEAD_BYTES: u64 = 8 * 1024 * 1024;
+pub const PINNED_TAIL_BYTES: u64 = 4 * 1024 * 1024;
+
 const MAX_MKV_DEPTH: usize = 6;
 const MAX_MKV_ELEMENTS: usize = 8192;
 const MAX_MP4_DEPTH: usize = 8;
@@ -35,16 +38,14 @@ where
 {
     let mut meta = parse_container_head(head_bytes, content_type, filename_hint);
 
-    if meta.duration_seconds.is_none() && is_seekable {
-        if let Some(total) = total_len {
-            if is_mp4_head(head_bytes) && total > head_bytes.len() as u64 {
-                if let Some(moov_meta) =
-                    find_and_parse_mp4_moov(total, head_bytes, &mut fetch_range).await
-                {
-                    merge_container_meta(&mut meta, moov_meta);
-                }
-            }
-        }
+    if meta.duration_seconds.is_none()
+        && is_seekable
+        && let Some(total) = total_len
+        && is_mp4_head(head_bytes)
+        && total > head_bytes.len() as u64
+        && let Some(moov_meta) = find_and_parse_mp4_moov(total, head_bytes, &mut fetch_range).await
+    {
+        merge_container_meta(&mut meta, moov_meta);
     }
 
     if meta.container_format.is_none() {
@@ -503,10 +504,10 @@ fn parse_ebml_range(data: &[u8], start: usize, end: usize, depth: usize, acc: &m
                     if !codec.is_empty() {
                         let nice = friendly_mkv_codec(&codec);
                         let cur_tt = acc.current_track.as_ref().and_then(|t| t.track_type);
-                        if cur_tt == Some(1) || (cur_tt.is_none() && codec.starts_with("V_")) {
-                            if acc.video_codec.is_none() {
-                                acc.video_codec = Some(nice.clone());
-                            }
+                        if (cur_tt == Some(1) || (cur_tt.is_none() && codec.starts_with("V_")))
+                            && acc.video_codec.is_none()
+                        {
+                            acc.video_codec = Some(nice.clone());
                         }
                         if let Some(tr) = acc.current_track.as_mut() {
                             tr.codec = Some(nice);
@@ -518,12 +519,11 @@ fn parse_ebml_range(data: &[u8], start: usize, end: usize, depth: usize, acc: &m
                         .trim_matches('\0')
                         .trim()
                         .to_string();
-                    if !lang.is_empty() {
-                        if let Some(tr) = acc.current_track.as_mut() {
-                            if tr.language.is_none() || id == 0x22B59D {
-                                tr.language = Some(lang);
-                            }
-                        }
+                    if !lang.is_empty()
+                        && let Some(tr) = acc.current_track.as_mut()
+                        && (tr.language.is_none() || id == 0x22B59D)
+                    {
+                        tr.language = Some(lang);
                     }
                 }
                 0x536E => {
@@ -531,37 +531,32 @@ fn parse_ebml_range(data: &[u8], start: usize, end: usize, depth: usize, acc: &m
                         .trim_matches('\0')
                         .trim()
                         .to_string();
-                    if !tname.is_empty() {
-                        if let Some(tr) = acc.current_track.as_mut() {
-                            tr.name = Some(tname);
-                        }
+                    if !tname.is_empty()
+                        && let Some(tr) = acc.current_track.as_mut()
+                    {
+                        tr.name = Some(tname);
                     }
                 }
                 0x9F => {
-                    if let Some(ch) = read_ebml_uint(payload) {
-                        if let Some(tr) = acc.current_track.as_mut() {
-                            tr.channels = Some(ch);
-                        }
+                    if let Some(ch) = read_ebml_uint(payload)
+                        && let Some(tr) = acc.current_track.as_mut()
+                    {
+                        tr.channels = Some(ch);
                     }
                 }
                 0xB0 => {
-                    if acc.video_width.is_none() {
-                        if let Some(w) = read_ebml_uint(payload).and_then(|v| u32::try_from(v).ok())
-                        {
-                            if w > 0 {
-                                acc.video_width = Some(w);
-                            }
-                        }
+                    if acc.video_width.is_none()
+                        && let Some(w) = read_ebml_uint(payload).and_then(|v| u32::try_from(v).ok())
+                        && w > 0
+                    {
+                        acc.video_width = Some(w);
                     }
                 }
-                0xBA => {
-                    if acc.video_height.is_none() {
-                        if let Some(h) = read_ebml_uint(payload).and_then(|v| u32::try_from(v).ok())
-                        {
-                            if h > 0 {
-                                acc.video_height = Some(h);
-                            }
-                        }
+                0xBA if acc.video_height.is_none() => {
+                    if let Some(h) = read_ebml_uint(payload).and_then(|v| u32::try_from(v).ok())
+                        && h > 0
+                    {
+                        acc.video_height = Some(h);
                     }
                 }
                 _ => {}
@@ -644,14 +639,14 @@ where
     let tail_start = total_len.saturating_sub(tail_len);
     if tail_start > 0 {
         let tail = fetch_range(tail_start, tail_len).await?;
-        if let Some(pos) = find_subslice(&tail, b"moov") {
-            if pos >= 4 {
-                let candidate_start = pos - 4;
-                if let Some((kind, _, _)) = parse_mp4_box_header(&tail, candidate_start) {
-                    if &kind == b"moov" {
-                        return Some(parse_mp4_bytes(&tail[candidate_start..]));
-                    }
-                }
+        if let Some(pos) = find_subslice(&tail, b"moov")
+            && pos >= 4
+        {
+            let candidate_start = pos - 4;
+            if let Some((kind, _, _)) = parse_mp4_box_header(&tail, candidate_start)
+                && &kind == b"moov"
+            {
+                return Some(parse_mp4_bytes(&tail[candidate_start..]));
             }
         }
     }
@@ -785,20 +780,19 @@ fn parse_mp4_range(
             b"mdhd" => {
                 if let Some(version) = payload.first().copied() {
                     let lang_off = if version == 0 { 20 } else { 32 };
-                    if let Some(lval) = read_u16_be(payload, lang_off) {
-                        if let Some(tr) = cur_trak.as_mut() {
-                            tr.lang = Some(decode_mp4_lang(lval));
-                        }
+                    if let Some(lval) = read_u16_be(payload, lang_off)
+                        && let Some(tr) = cur_trak.as_mut()
+                    {
+                        tr.lang = Some(decode_mp4_lang(lval));
                     }
                 }
             }
             b"hdlr" => {
-                if payload.len() >= 12 {
-                    if let Ok(h) = <[u8; 4]>::try_from(&payload[8..12]) {
-                        if let Some(tr) = cur_trak.as_mut() {
-                            tr.handler = Some(h);
-                        }
-                    }
+                if payload.len() >= 12
+                    && let Ok(h) = <[u8; 4]>::try_from(&payload[8..12])
+                    && let Some(tr) = cur_trak.as_mut()
+                {
+                    tr.handler = Some(h);
                 }
             }
             b"mvhd" => {
@@ -819,59 +813,53 @@ fn parse_mp4_range(
                     }
                 }
             }
-            b"stsd" => {
-                if payload.len() >= 24 {
-                    let entry_count = read_u32_be(payload, 4).unwrap_or(0);
-                    if entry_count > 0 {
-                        if let Some((entry_fourcc, _, entry_sz)) = parse_mp4_box_header(payload, 8)
-                        {
-                            let friendly = friendly_mp4_codec(&entry_fourcc);
-                            let is_video = matches!(
-                                &entry_fourcc,
-                                b"avc1" | b"avc3" | b"hvc1" | b"hev1" | b"av01" | b"vp09" | b"mp4v"
-                            );
-                            let is_audio = matches!(
-                                &entry_fourcc,
-                                b"mp4a"
-                                    | b"ec-3"
-                                    | b"ac-3"
-                                    | b"mlpa"
-                                    | b"Opus"
-                                    | b"fLaC"
-                                    | b"dtsc"
-                                    | b"dtsh"
-                                    | b"dtsl"
-                                    | b"dtse"
-                            );
-                            let is_sub =
-                                matches!(&entry_fourcc, b"tx3g" | b"wvtt" | b"stpp" | b"c608");
-                            if is_video {
-                                if meta.video_codec.is_none() {
-                                    meta.video_codec = Some(friendly);
-                                }
-                                if entry_sz >= 42 && payload.len() >= 8 + 36 {
-                                    let w = read_u16_be(payload, 8 + 32).map(u32::from);
-                                    let h = read_u16_be(payload, 8 + 34).map(u32::from);
-                                    if matches!((w, h), (Some(wv), Some(hv)) if wv > 0 && hv > 0) {
-                                        meta.video_width = w;
-                                        meta.video_height = h;
-                                    }
-                                }
-                            } else if is_audio {
-                                if meta.audio_codec.is_none() {
-                                    meta.audio_codec = Some(friendly.clone());
-                                }
-                                if let Some(tr) = cur_trak.as_mut() {
-                                    tr.is_audio = true;
-                                    tr.codec = Some(friendly);
-                                }
-                            } else if is_sub {
-                                if let Some(tr) = cur_trak.as_mut() {
-                                    tr.is_subtitle = true;
-                                    tr.codec = Some(friendly);
-                                }
+            b"stsd" if payload.len() >= 24 => {
+                let entry_count = read_u32_be(payload, 4).unwrap_or(0);
+                if entry_count > 0
+                    && let Some((entry_fourcc, _, entry_sz)) = parse_mp4_box_header(payload, 8)
+                {
+                    let friendly = friendly_mp4_codec(&entry_fourcc);
+                    let is_video = matches!(
+                        &entry_fourcc,
+                        b"avc1" | b"avc3" | b"hvc1" | b"hev1" | b"av01" | b"vp09" | b"mp4v"
+                    );
+                    let is_audio = matches!(
+                        &entry_fourcc,
+                        b"mp4a"
+                            | b"ec-3"
+                            | b"ac-3"
+                            | b"mlpa"
+                            | b"Opus"
+                            | b"fLaC"
+                            | b"dtsc"
+                            | b"dtsh"
+                            | b"dtsl"
+                            | b"dtse"
+                    );
+                    let is_sub = matches!(&entry_fourcc, b"tx3g" | b"wvtt" | b"stpp" | b"c608");
+                    if is_video {
+                        if meta.video_codec.is_none() {
+                            meta.video_codec = Some(friendly);
+                        }
+                        if entry_sz >= 42 && payload.len() >= 8 + 36 {
+                            let w = read_u16_be(payload, 8 + 32).map(u32::from);
+                            let h = read_u16_be(payload, 8 + 34).map(u32::from);
+                            if matches!((w, h), (Some(wv), Some(hv)) if wv > 0 && hv > 0) {
+                                meta.video_width = w;
+                                meta.video_height = h;
                             }
                         }
+                    } else if is_audio {
+                        if meta.audio_codec.is_none() {
+                            meta.audio_codec = Some(friendly.clone());
+                        }
+                        if let Some(tr) = cur_trak.as_mut() {
+                            tr.is_audio = true;
+                            tr.codec = Some(friendly);
+                        }
+                    } else if is_sub && let Some(tr) = cur_trak.as_mut() {
+                        tr.is_subtitle = true;
+                        tr.codec = Some(friendly);
                     }
                 }
             }
@@ -923,16 +911,13 @@ fn parse_wav(data: &[u8]) -> ContainerMetadata {
         audio_tracks: vec!["[und] PCM".to_string()],
         ..ContainerMetadata::default()
     };
-    if let Some(fmt_pos) = find_subslice(data, b"fmt ") {
-        if let Some(byte_rate) = read_u32_le(data, fmt_pos + 16) {
-            if byte_rate > 0 {
-                if let Some(data_pos) = find_subslice(data, b"data") {
-                    if let Some(data_size) = read_u32_le(data, data_pos + 4) {
-                        meta.duration_seconds = Some(f64::from(data_size) / f64::from(byte_rate));
-                    }
-                }
-            }
-        }
+    if let Some(fmt_pos) = find_subslice(data, b"fmt ")
+        && let Some(byte_rate) = read_u32_le(data, fmt_pos + 16)
+        && byte_rate > 0
+        && let Some(data_pos) = find_subslice(data, b"data")
+        && let Some(data_size) = read_u32_le(data, data_pos + 4)
+    {
+        meta.duration_seconds = Some(f64::from(data_size) / f64::from(byte_rate));
     }
     meta
 }

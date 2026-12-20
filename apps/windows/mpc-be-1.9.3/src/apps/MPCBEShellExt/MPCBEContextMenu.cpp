@@ -32,8 +32,8 @@
 #define PLAY_MPC_RU  L"&Воспроизвести в MPC-BE"
 #define ADDTO_MPC_RU L"&Добавить в плейлист MPC-BE"
 
-#define PLAY_MPC_EN  L"&Play with MPC-BE"
-#define ADDTO_MPC_EN L"&Add to MPC-BE Playlist"
+#define PLAY_MPC_EN  L"&Play with MPC-PE"
+#define ADDTO_MPC_EN L"&Add to MPC-PE Playlist"
 
 static HBITMAP TransparentBitmap(HBITMAP hBmp)
 {
@@ -290,7 +290,7 @@ static CStringW GetMPCPath()
 	}
 
 	if (mpcPath.IsEmpty()) {
-		if (ERROR_SUCCESS == key.Open(HKEY_LOCAL_MACHINE, L"Software\\MPC-BE", KEY_READ)) {
+		if (ERROR_SUCCESS == key.Open(HKEY_LOCAL_MACHINE, L"Software\\MPC-PE", KEY_READ)) {
 			len = (ULONG)std::size(buff);
 			ZeroMemory(buff, len);
 			if (ERROR_SUCCESS == key.QueryStringValue(L"ExePath", buff, &len) && ::PathFileExistsW(buff)) {
@@ -302,7 +302,7 @@ static CStringW GetMPCPath()
 
 #ifdef _WIN64
 	if (mpcPath.IsEmpty()) {
-		if (ERROR_SUCCESS == key.Open(HKEY_LOCAL_MACHINE, L"Software\\Wow6432Node\\MPC-BE", KEY_READ)) {
+		if (ERROR_SUCCESS == key.Open(HKEY_LOCAL_MACHINE, L"Software\\Wow6432Node\\MPC-PE", KEY_READ)) {
 			len = (ULONG)std::size(buff);
 			ZeroMemory(buff, len);
 			if (ERROR_SUCCESS == key.QueryStringValue(L"ExePath", buff, &len) && ::PathFileExistsW(buff)) {

@@ -21,6 +21,7 @@
 
 #include "stdafx.h"
 #include "MainFrm.h"
+#include "controls/DarkTheme.h"
 #include "DSUtil/DXVAState.h"
 #include "DSUtil/FileHandle.h"
 #include "WicUtils.h"
@@ -204,8 +205,7 @@ void CPlayerToolBar::SwitchTheme()
 	HBITMAP hBitmap = nullptr;
 	UINT width, height;
 
-	// load toolbar image
-	if (s.bUseDarkTheme && m_svgToolbar.IsLoad()) {
+	if (m_svgToolbar.IsLoad()) {
 		int w = 0;
 		int h = m_pMainFrame->ScaleY(s.iToolbarSize);
 		hBitmap = m_svgToolbar.Rasterize(w, h);
@@ -218,7 +218,6 @@ void CPlayerToolBar::SwitchTheme()
 
 	if (!hBitmap) {
 		CComPtr<IWICBitmap> pBitmap;
-		// don't use premultiplied alpha here
 		hr = WicLoadImage(&pBitmap, false, (::GetProgramDir() + L"toolbar.png").GetString());
 		if (SUCCEEDED(hr)) {
 			hr = pBitmap->GetSize(&width, &height);
@@ -231,7 +230,7 @@ void CPlayerToolBar::SwitchTheme()
 		}
 		pBitmap.Release();
 
-		if (FAILED(hr) && s.bUseDarkTheme) {
+		if (FAILED(hr)) {
 			bool ok = m_svgToolbar.Load(IDF_SVG_TOOLBAR);
 			if (ok) {
 				int w = 0;
@@ -250,13 +249,38 @@ void CPlayerToolBar::SwitchTheme()
 		CBitmap bmp;
 		bmp.Attach(hBitmap);
 
-		SetSizes({ (LONG)height + 7, (LONG)height + 6 }, SIZE{ (LONG)height, (LONG)height });
+		const UINT bitmapsize = width * height * 4;
+		if (!s.bUseDarkTheme) {
+			BYTE* tintBuf = (BYTE*)GlobalAlloc(GMEM_FIXED, bitmapsize);
+			if (tintBuf && bmp.GetBitmapBits(bitmapsize, tintBuf)) {
+				const COLORREF ic = DarkTheme::PeSlotColor(32);
+				const BYTE tR = GetRValue(ic);
+				const BYTE tG = GetGValue(ic);
+				const BYTE tB = GetBValue(ic);
+				BYTE* row = tintBuf;
+				for (UINT y = 0; y < height; y++, row += width * 4) {
+					RGBQUAD* p = reinterpret_cast<RGBQUAD*>(row);
+					for (UINT x = 0; x < width; x++) {
+						const BYTE a = p[x].rgbReserved;
+						if (a > 0) {
+							p[x].rgbRed = BYTE(UINT(tR) * UINT(a) / 255U);
+							p[x].rgbGreen = BYTE(UINT(tG) * UINT(a) / 255U);
+							p[x].rgbBlue = BYTE(UINT(tB) * UINT(a) / 255U);
+						}
+					}
+				}
+				bmp.SetBitmapBits(bitmapsize, tintBuf);
+			}
+			if (tintBuf) {
+				GlobalFree((HGLOBAL)tintBuf);
+			}
+		}
+
+		SetSizes({ (LONG)height + 6, (LONG)height + 4 }, SIZE{ (LONG)height, (LONG)height });
 		VERIFY(m_imgListActive.Create(height, height, ILC_COLOR32 | ILC_MASK, 1, 0));
 		VERIFY(m_imgListActive.Add(&bmp, nullptr) != -1);
 
 		m_nButtonHeight = height;
-
-		const UINT bitmapsize = width * height * 4;
 
 		BYTE* bmpBuffer = (BYTE*)GlobalAlloc(GMEM_FIXED, bitmapsize);
 		if (bmpBuffer) {
@@ -579,7 +603,14 @@ void CPlayerToolBar::OnCustomDraw(NMHDR *pNMHDR, LRESULT *pResult)
 
 				dc.Detach();
 			}
-			lr |= CDRF_NOTIFYITEMDRAW;
+			lr |= CDRF_NOTIFYITEMDRAW | CDRF_NOTIFYPOSTPAINT;
+			break;
+		case CDDS_POSTPAINT: {
+				CDC dc;
+				dc.Attach(pTBCD->nmcd.hdc);
+				DrawStreamTelemetry(&dc);
+				dc.Detach();
+			}
 			break;
 		case CDDS_ITEMPREPAINT:
 			lr |= TBCDRF_NOETCHEDEFFECT;
@@ -682,12 +713,27 @@ void CPlayerToolBar::OnCustomDraw(NMHDR *pNMHDR, LRESULT *pResult)
 				dc.Attach(pTBCD->nmcd.hdc);
 				CRect r;
 				GetClientRect(&r);
-				dc.FillSolidRect(r, GetSysColor(COLOR_BTNFACE));
+				const COLORREF top = DarkTheme::PeSlotColor(30);
+				const COLORREF bot = DarkTheme::PeSlotColor(31);
+				GRADIENT_RECT gr = { 0, 1 };
+				TRIVERTEX tv[2] = {
+					{ r.left, r.top, static_cast<COLOR16>(GetRValue(top) << 8), static_cast<COLOR16>(GetGValue(top) << 8), static_cast<COLOR16>(GetBValue(top) << 8), 0xFF00 },
+					{ r.right, r.bottom, static_cast<COLOR16>(GetRValue(bot) << 8), static_cast<COLOR16>(GetGValue(bot) << 8), static_cast<COLOR16>(GetBValue(bot) << 8), 0xFF00 }
+				};
+				dc.GradientFill(tv, 2, &gr, 1, GRADIENT_FILL_RECT_V);
 				dc.Detach();
 			}
-			lr |= CDRF_NOTIFYITEMDRAW;
+			lr |= CDRF_NOTIFYITEMDRAW | CDRF_NOTIFYPOSTPAINT;
+			break;
+		case CDDS_POSTPAINT: {
+				CDC dc;
+				dc.Attach(pTBCD->nmcd.hdc);
+				DrawStreamTelemetry(&dc);
+				dc.Detach();
+			}
 			break;
 		case CDDS_ITEMPREPAINT:
+			lr |= TBCDRF_NOETCHEDEFFECT | TBCDRF_NOBACKGROUND | TBCDRF_NOEDGES | TBCDRF_NOOFFSET;
 			lr |= CDRF_NOTIFYPOSTPAINT;
 			lr |= CDRF_NOTIFYITEMDRAW;
 			break;
@@ -695,14 +741,18 @@ void CPlayerToolBar::OnCustomDraw(NMHDR *pNMHDR, LRESULT *pResult)
 			CDC dc;
 			dc.Attach(pTBCD->nmcd.hdc);
 			CRect r;
-
+			const COLORREF top = DarkTheme::PeSlotColor(30);
+			const COLORREF bot = DarkTheme::PeSlotColor(31);
+			GRADIENT_RECT gr = { 0, 1 };
 			for (size_t j = 0; j < std::size(sep); j++) {
 				GetItemRect(sep[j], &r);
-				dc.FillSolidRect(r, GetSysColor(COLOR_BTNFACE));
+				TRIVERTEX tv[2] = {
+					{ r.left, r.top, static_cast<COLOR16>(GetRValue(top) << 8), static_cast<COLOR16>(GetGValue(top) << 8), static_cast<COLOR16>(GetBValue(top) << 8), 0xFF00 },
+					{ r.right, r.bottom, static_cast<COLOR16>(GetRValue(bot) << 8), static_cast<COLOR16>(GetGValue(bot) << 8), static_cast<COLOR16>(GetBValue(bot) << 8), 0xFF00 }
+				};
+				dc.GradientFill(tv, 2, &gr, 1, GRADIENT_FILL_RECT_V);
 			}
-
 			dc.Detach();
-
 			lr |= CDRF_SKIPDEFAULT;
 			break;
 		}
@@ -771,6 +821,57 @@ void CPlayerToolBar::OnUpdateVolumeMute(CCmdUI* pCmdUI)
 {
 	pCmdUI->Enable(true);
 	pCmdUI->SetCheck(IsMuted());
+}
+
+void CPlayerToolBar::DrawStreamTelemetry(CDC* pDC)
+{
+	if (!pDC || !m_pMainFrame || !m_pMainFrame->IsStreamSessionActive()) {
+		return;
+	}
+	const CAppSettings& s = AfxGetAppSettings();
+	if (!s.bStreamHudVisible || s.nStreamHudPos != 0 || (s.uStreamHudMask & 0x1FU) == 0) {
+		return;
+	}
+	const CStringW text = m_pMainFrame->FormatStreamTelemetryLine();
+	if (text.IsEmpty()) {
+		return;
+	}
+
+	CRect rcClient, rSub, rVolume;
+	GetClientRect(&rcClient);
+	GetItemRect(10, &rSub);
+	GetItemRect(12, &rVolume);
+
+	const int pad = m_pMainFrame->ScaleX(10);
+	const int leftX = rSub.right + pad;
+	int rightBound = rVolume.left;
+	if (m_bGPUIconShow && !m_GPUIconRect.IsRectEmpty() && m_GPUIconRect.left < rightBound) {
+		rightBound = m_GPUIconRect.left;
+	}
+	const int rightX = rightBound - pad;
+	if (rightX - leftX < m_pMainFrame->ScaleX(60)) {
+		return;
+	}
+
+	CRect rcText(leftX, rcClient.top + 1, rightX, rcClient.bottom - 1);
+
+	CFont font;
+	LOGFONTW lf = {};
+	lf.lfHeight = -std::max(10, m_pMainFrame->ScaleY(12));
+	lf.lfWeight = FW_SEMIBOLD;
+	lf.lfQuality = CLEARTYPE_QUALITY;
+	wcscpy_s(lf.lfFaceName, L"Segoe UI");
+	if (!font.CreateFontIndirectW(&lf)) {
+		return;
+	}
+	CFont* pOldFont = pDC->SelectObject(&font);
+	const int oldBk = pDC->SetBkMode(TRANSPARENT);
+	const COLORREF clr = DarkTheme::PeSlotColor(28);
+	const COLORREF oldClr = pDC->SetTextColor(clr);
+	pDC->DrawTextW(text, &rcText, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
+	pDC->SetTextColor(oldClr);
+	pDC->SetBkMode(oldBk);
+	pDC->SelectObject(pOldFont);
 }
 
 BOOL CPlayerToolBar::OnVolumeUp(UINT nID)

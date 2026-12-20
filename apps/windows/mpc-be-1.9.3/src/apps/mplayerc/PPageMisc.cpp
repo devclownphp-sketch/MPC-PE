@@ -79,9 +79,9 @@ BOOL CPPageMisc::OnInitDialog()
 
 	CAppSettings& s = AfxGetAppSettings();
 
-	m_nJumpDistS = s.nJumpDistS;
-	m_nJumpDistM = s.nJumpDistM;
-	m_nJumpDistL = s.nJumpDistL;
+	m_nJumpDistS = m_nOrigJumpDistS = s.nJumpDistS;
+	m_nJumpDistM = m_nOrigJumpDistM = s.nJumpDistM;
+	m_nJumpDistL = m_nOrigJumpDistL = s.nJumpDistL;
 	m_fPreventMinimize = s.fPreventMinimize;
 	m_fDontUseSearchInFolder = s.fDontUseSearchInFolder;
 	m_bHideWindowedMousePointer = s.bHideWindowedMousePointer;
@@ -107,15 +107,37 @@ BOOL CPPageMisc::OnInitDialog()
 	return TRUE;
 }
 
+BOOL CPPageMisc::OnSetActive()
+{
+	const BOOL ok = __super::OnSetActive();
+	if (::IsWindow(m_hWnd) && GetDlgItem(IDC_EDIT1)) {
+		const CAppSettings& s = AfxGetAppSettings();
+		m_nJumpDistS = m_nOrigJumpDistS = s.nJumpDistS;
+		m_nJumpDistM = m_nOrigJumpDistM = s.nJumpDistM;
+		m_nJumpDistL = m_nOrigJumpDistL = s.nJumpDistL;
+		UpdateData(FALSE);
+	}
+	return ok;
+}
+
 BOOL CPPageMisc::OnApply()
 {
 	UpdateData();
 
 	CAppSettings& s = AfxGetAppSettings();
 
-	s.nJumpDistS = m_nJumpDistS;
-	s.nJumpDistM = m_nJumpDistM;
-	s.nJumpDistL = m_nJumpDistL;
+	if (m_nJumpDistS != m_nOrigJumpDistS) {
+		s.nJumpDistS = std::clamp(m_nJumpDistS, 100, 3600000);
+		m_nJumpDistS = m_nOrigJumpDistS = s.nJumpDistS;
+	}
+	if (m_nJumpDistM != m_nOrigJumpDistM) {
+		s.nJumpDistM = std::clamp(m_nJumpDistM, 100, 3600000);
+		m_nJumpDistM = m_nOrigJumpDistM = s.nJumpDistM;
+	}
+	if (m_nJumpDistL != m_nOrigJumpDistL) {
+		s.nJumpDistL = std::clamp(m_nJumpDistL, 100, 3600000);
+		m_nJumpDistL = m_nOrigJumpDistL = s.nJumpDistL;
+	}
 
 	s.fPreventMinimize          = !!m_fPreventMinimize;
 	s.fDontUseSearchInFolder    = !!m_fDontUseSearchInFolder;

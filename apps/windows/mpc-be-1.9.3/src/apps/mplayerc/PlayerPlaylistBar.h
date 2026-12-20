@@ -343,6 +343,7 @@ public:
 	bool IsAtEnd();
 	bool GetCur(CPlaylistItem& pli);
 	CPlaylistItem* GetCur();
+	bool SortNaturalEpisodes();
 	CString GetCurFileName();
 	bool SetNext();
 	bool SetPrev();

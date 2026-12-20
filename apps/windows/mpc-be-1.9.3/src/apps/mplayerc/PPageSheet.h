@@ -46,6 +46,7 @@
 #include "PPageOSD.h"
 #include "PPageWindowSize.h"
 #include "PPageMisc.h"
+#include "PPageMpcPe.h"
 #include "PPageCapture.h"
 #include <ExtLib/ui/TreePropSheet/TreePropSheet.h>
 
@@ -99,8 +100,27 @@ private:
 	CPPageExternalFilters m_externalfilters;
 	CPPageFiltersPriority m_filterspriority;
 	CPPageMisc            m_misc;
+	CPPageMpcPe           m_mpcpe;
+	CEdit                 m_searchEdit;
+	CListBox              m_searchList;
+	CFont                 m_searchTitleFont;
+	CFont                 m_searchSubFont;
+	HMODULE               m_hPeFfi = nullptr;
+	std::vector<UINT>     m_searchPageIds;
+	std::vector<UINT>     m_searchControlIds;
+	std::vector<CStringW> m_searchCardTitles;
+	std::vector<CStringW> m_searchCardSubs;
+	HWND                  m_hDirectEditNumeric = nullptr;
 
 	CTreeCtrl* CreatePageTreeObject();
+	void EnsurePeFfiLoaded();
+	void UpdateOptionsSearchResults();
+	void ActivateSearchResult(int sel, bool closeSearch);
+	void SelectSearchRowAndPreview(int idx, bool moveFocusToList);
+	void FocusActivePageControl(UINT preferredCtrlId);
+	void FocusLeftNavigationPane();
+	bool StepActiveNumericEdit(HWND hEdit, int dir, bool fast);
+	bool CommitActiveNumericEdit(HWND hEdit);
 
 public:
 	CPPageSheet(LPCWSTR pszCaption, CWnd* pParentWnd, UINT idPage = 0);
@@ -108,10 +128,17 @@ public:
 	afx_msg void OnContextMenu(CWnd *pWnd, CPoint point);
 
 	void LockPage() {m_bLockPage = true;};
+	void RefreshPeThemeLive();
 protected:
 	DECLARE_MESSAGE_MAP()
 public:
 	virtual BOOL OnInitDialog();
+	virtual BOOL PreTranslateMessage(MSG* pMsg);
 	afx_msg HBRUSH OnCtlColor(CDC* pDC, CWnd* pWnd, UINT nCtlColor);
 	afx_msg BOOL OnEraseBkgnd(CDC* pDC);
+	afx_msg void OnDrawItem(int nIDCtl, LPDRAWITEMSTRUCT lpDrawItemStruct);
+	afx_msg void OnMeasureItem(int nIDCtl, LPMEASUREITEMSTRUCT lpMeasureItemStruct);
+	afx_msg void OnEnChangeOptionsSearch();
+	afx_msg void OnLbnSelChangeOptionsSearch();
+	afx_msg void OnLbnDblClkOptionsSearch();
 };

@@ -48,13 +48,29 @@ BOOL CAboutDlg::OnInitDialog()
 	__super::OnInitDialog();
 
 #ifdef _WIN64
-	m_appname += L" Stream (64-bit) by @code_ec";
+	m_appname = L"MPC-PE — Pink Edition (64-bit) by @code_ec";
 #else
-	m_appname += L" Stream by @code_ec";
+	m_appname = L"MPC-PE — Pink Edition by @code_ec";
 #endif
 
 	m_strVersionNumber.Append(MPC_VERSION_WSTR);
-	m_strVersionNumber.Append(L".1.1");
+	m_strVersionNumber.Append(L".1.2");
+	{
+		const CStringW ffiPath = GetProgramDir() + L"pe_ffi.dll";
+		if (HMODULE hPeFfi = ::LoadLibraryExW(ffiPath, nullptr, LOAD_WITH_ALTERED_SEARCH_PATH)) {
+			using PeVerFn = const char* (__cdecl*)(void);
+			using PeRgbFn = unsigned int (__cdecl*)(void);
+			auto pVer = reinterpret_cast<PeVerFn>(::GetProcAddress(hPeFfi, "pe_version_utf8"));
+			auto pRgb = reinterpret_cast<PeRgbFn>(::GetProcAddress(hPeFfi, "pe_pink_accent_rgb"));
+			if (pVer && pRgb) {
+				const char* verA = pVer();
+				if (verA && verA[0] != '\0') {
+					m_strVersionNumber.AppendFormat(L" [Rust %S]", verA);
+				}
+			}
+			::FreeLibrary(hPeFfi);
+		}
+	}
 #if (MPC_VERSION_STATUS == 0)
 	m_strVersionNumber.Append(L" dev");
 #endif
@@ -139,7 +155,7 @@ void CAboutDlg::OnHomepage(NMHDR *pNMHDR, LRESULT *pResult)
 
 void CAboutDlg::OnGitHub(NMHDR *pNMHDR, LRESULT *pResult)
 {
-	ShellExecuteW(m_hWnd, L"open", L"https://github.com/Aleksoid1978/MPC-BE", nullptr, nullptr, SW_SHOWDEFAULT);
+	ShellExecuteW(m_hWnd, L"open", L"https://github.com/devclownphp-sketch/MPC-PE", nullptr, nullptr, SW_SHOWDEFAULT);
 
 	*pResult = 0;
 }

@@ -218,11 +218,11 @@ CAPTION "About"
 FONT 8, "MS Shell Dlg", 400, 0, 0x1
 BEGIN
     ICON            IDR_MAINFRAME,IDC_MAINFRAME_ICON,5,5,21,20
-    LTEXT           "MPC-BE",IDC_STATIC1,30,5,195,8,SS_NOPREFIX
+    LTEXT           "MPC-PE (Pink Edition)",IDC_STATIC1,30,5,195,8,SS_NOPREFIX
     CONTROL         "Copyright © 2002-2026 see Authors.txt",IDC_AUTHORS_LINK,
                     "SysLink",WS_TABSTOP,30,17,195,8
     LTEXT           "Version :",IDC_VERSION,30,34,90,8
-    LTEXT           "MPC-BE Compiler :",IDC_STATIC,30,66,90,8
+    LTEXT           "MPC-PE Compiler :",IDC_STATIC,30,66,90,8
     LTEXT           "FFmpeg Compiler :",IDC_STATIC,30,83,90,8
     LTEXT           "Libavcodec / Libavutil :",IDC_STATIC,30,99,90,8
     EDITTEXT        IDC_VERSION_NUMBER,120,32,110,13,ES_AUTOHSCROLL | ES_READONLY
@@ -232,22 +232,22 @@ BEGIN
     EDITTEXT        IDC_LIBAVCODEC_VERSION,120,97,110,13,ES_AUTOHSCROLL | ES_READONLY
     CONTROL         "<a>https://sourceforge.net/projects/mpcbe/</a>",IDC_SOURCEFORGE_LINK,
                     "SysLink",WS_TABSTOP,30,114,200,8
-    CONTROL         "<a>https://github.com/Aleksoid1978/MPC-BE</a>",IDC_GITHUB_LINK,
+    CONTROL         "<a>https://github.com/devclownphp-sketch/MPC-PE</a>",IDC_GITHUB_LINK,
                     "SysLink",WS_TABSTOP,30,126,200,8
-    CONTROL         "Stream Plugin by @code_ec (<a>https://t.me/code_ec</a>)",IDC_CODE_EC_LINK,
+    CONTROL         "MPC-PE Pink Edition by @code_ec (<a>https://t.me/code_ec</a>)",IDC_CODE_EC_LINK,
                     "SysLink",WS_TABSTOP,30,138,200,10
     LTEXT           "This program is freeware and released under the GNU General Public License.",IDC_STATIC,30,152,200,18
     LTEXT           "English translation made by MPC-BE Team",IDC_STATIC,30,174,200,16
     DEFPUSHBUTTON   "OK",IDOK,185,195,50,14,WS_GROUP
 END
 
-IDD_PLAYERSTATUSBAR DIALOGEX 0, 0, 183, 15
+IDD_PLAYERSTATUSBAR DIALOGEX 0, 0, 183, 11
 STYLE DS_SETFONT | WS_CHILD
 FONT 8, "MS Shell Dlg", 400, 0, 0x1
 BEGIN
 END
 
-IDD_PLAYERSEEKBAR DIALOGEX 0, 0, 254, 12
+IDD_PLAYERSEEKBAR DIALOGEX 0, 0, 254, 11
 STYLE DS_SETFONT | WS_CHILD
 FONT 8, "MS Shell Dlg", 400, 0, 0x1
 BEGIN
@@ -671,7 +671,7 @@ EXSTYLE WS_EX_TOOLWINDOW
 CAPTION "Warning"
 FONT 8, "MS Shell Dlg", 400, 0, 0x1
 BEGIN
-    LTEXT           "MPC-BE could not render some of the pins in the graph, you may not have the needed codecs or filters installed on the system.",IDC_STATIC1,5,5,286,18
+    LTEXT           "MPC-PE could not render some of the pins in the graph, you may not have the needed codecs or filters installed on the system.",IDC_STATIC1,5,5,286,18
     LTEXT           "The following pin(s) failed to find a connectable filter:",IDC_STATIC2,5,27,286,8
     COMBOBOX        IDC_COMBO1,5,39,286,87,CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
     EDITTEXT        IDC_EDIT1,5,56,286,140,ES_MULTILINE | ES_AUTOHSCROLL | ES_READONLY | WS_VSCROLL | WS_HSCROLL
@@ -1130,6 +1130,51 @@ BEGIN
     PUSHBUTTON      "Export",IDC_EXPORT_SETTINGS,73,220,55,14
 END
 
+IDD_PPAGEMPCPE DIALOGEX 0, 0, 296, 268
+STYLE DS_SETFONT | WS_CHILD
+FONT 8, "MS Shell Dlg", 400, 0, 0x1
+BEGIN
+    GROUPBOX        "Appearance && Theme (4 Cohesive Presets)",IDC_STATIC,5,2,286,28
+    LTEXT           "Theme:",IDC_STATIC,12,14,32,9
+    COMBOBOX        IDC_PE_PAGE_THEME_COMBO,46,12,236,90,CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
+    GROUPBOX        "Seek && Navigation (Up/Down/Left/Right or Enter to type)",IDC_STATIC,5,32,286,42
+    LTEXT           "Small (s):",IDC_STATIC,12,44,34,9
+    EDITTEXT        IDC_PE_PAGE_SEEK_SMALL_EDIT,48,42,32,12,ES_RIGHT | ES_AUTOHSCROLL
+    LTEXT           "Med (s):",IDC_STATIC,86,44,30,9
+    EDITTEXT        IDC_PE_PAGE_SEEK_MED_EDIT,118,42,32,12,ES_RIGHT | ES_AUTOHSCROLL
+    LTEXT           "Large (s):",IDC_STATIC,156,44,34,9
+    EDITTEXT        IDC_PE_PAGE_SEEK_LARGE_EDIT,192,42,32,12,ES_RIGHT | ES_AUTOHSCROLL
+    LTEXT           "Delay:",IDC_STATIC,229,44,22,9
+    EDITTEXT        IDC_PE_PAGE_SEEK_DELAY_EDIT,252,42,30,12,ES_RIGHT | ES_AUTOHSCROLL | ES_NUMBER
+    CONTROL         "Keyframe fast seek (prevents post-seek stutter; synced with Tweaks)",IDC_PE_PAGE_SEEK_KEYFRAME_CHK,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,12,59,268,10
+    GROUPBOX        "Stream Telemetry Bar",IDC_STATIC,5,76,286,48
+    CONTROL         "Show telemetry",IDC_PE_PAGE_HUD_SHOW,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,12,88,72,10
+    LTEXT           "Position:",IDC_STATIC,90,89,30,9
+    COMBOBOX        IDC_PE_PAGE_HUD_POS_COMBO,122,87,160,60,CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
+    CONTROL         "DL speed",IDC_PE_PAGE_HUD_DL,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,12,106,48,10
+    CONTROL         "Fwd buffer",IDC_PE_PAGE_HUD_FWD,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,64,106,52,10
+    CONTROL         "Ping ms",IDC_PE_PAGE_HUD_PING,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,122,106,44,10
+    CONTROL         "UL speed",IDC_PE_PAGE_HUD_UL,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,172,106,48,10
+    CONTROL         "RAM Buf",IDC_PE_PAGE_HUD_BUF,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,226,106,52,10
+    GROUPBOX        "Rust Audio DSP && HDR Subtitle Protection",IDC_STATIC,5,126,286,48
+    LTEXT           "10-Band EQ:",IDC_STATIC,12,139,44,9
+    COMBOBOX        IDC_PE_PAGE_EQ_COMBO,58,137,92,90,CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
+    LTEXT           "HDR Sub:",IDC_STATIC,156,139,34,9
+    COMBOBOX        IDC_PE_PAGE_HDR_NITS_COMBO,192,137,90,90,CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
+    CONTROL         "Night-Mode DRC",IDC_PE_PAGE_NIGHTMODE_CHK,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,12,157,80,10
+    CONTROL         "EBU R128 Loudness",IDC_PE_PAGE_LOUDNESS_CHK,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,98,157,86,10
+    CONTROL         "Pitch-Locked Speed",IDC_PE_PAGE_PITCH_CHK,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,190,157,92,10
+    GROUPBOX        "Automation, Protocols && Local API",IDC_STATIC,5,176,286,64
+    CONTROL         "Bundled yt-dlp (YT/Twitch/HLS)",IDC_PE_PAGE_YTDLP_CHK,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,12,189,134,10
+    CONTROL         "Smart Auto-Profiles (HDR/Anime)",IDC_PE_PAGE_AUTOPROFILES_CHK,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,152,189,132,10
+    CONTROL         "Auto-Skip Intro / Recap / ED",IDC_PE_PAGE_AUTOSKIP_CHK,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,12,204,134,10
+    CONTROL         "Smart Track Rules (alang/slang)",IDC_PE_PAGE_TRACKRULES_CHK,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,152,204,132,10
+    CONTROL         "Local Watch-Later (no URLs)",IDC_PE_PAGE_WATCHLATER_CHK,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,12,219,134,10
+    CONTROL         "Loopback JSON-RPC (127.0.0.1)",IDC_PE_PAGE_IPC_CHK,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,152,219,132,10
+    PUSHBUTTON      "Open Media && Stream (Ctrl+O)...",IDC_PE_PAGE_OPEN_STREAM_BTN,5,246,140,16
+    PUSHBUTTON      "Check Signed Updates...",IDC_PE_PAGE_CHECK_UPD_BTN,151,246,140,16
+END
+
 IDD_TUNER_SCAN DIALOGEX 0, 0, 407, 246
 STYLE DS_SETFONT | DS_MODALFRAME | WS_POPUP | WS_CAPTION | WS_SYSMENU
 CAPTION "Tuner scan"
@@ -1352,66 +1397,73 @@ BEGIN
     CONTROL         "",IDC_LIST1,"SysListView32",LVS_REPORT | LVS_SHOWSELALWAYS | LVS_ALIGNLEFT | LVS_NOSORTHEADER | WS_BORDER | WS_TABSTOP,4,23,268,142,WS_EX_CLIENTEDGE
 END
 
-IDD_STREAM_DLG DIALOGEX 0, 0, 356, 276
+IDD_STREAM_DLG DIALOGEX 0, 0, 390, 276
 STYLE DS_SETFONT | DS_MODALFRAME | WS_POPUP | WS_CAPTION | WS_SYSMENU | WS_THICKFRAME
-CAPTION "MPC-BE Stream 1.9.3.1.1 by @code_ec - Open Network Media"
+CAPTION "MPC-PE 1.9.3.1.2 (Pink Edition) — Open Media & Stream"
 FONT 8, "MS Shell Dlg", 400, 0, 0x1
 BEGIN
-    ICON            IDR_MAINFRAME,IDC_MAINFRAME_ICON,8,8,21,20
-    LTEXT           "Open network media (by @code_ec)",IDC_STREAM_HEADER_TITLE,36,8,176,10
-    CONTROL         "Plugin: @code_ec (<a>t.me/code_ec</a>)",IDC_STREAM_CREDIT_LINK,"SysLink",WS_TABSTOP,216,8,132,10
-    LTEXT           "Paste a direct http:// or https:// media URL for hot-start & track detection.",IDC_STREAM_HEADER_SUB,36,19,312,10
-    EDITTEXT        IDC_STREAM_URL_EDIT,8,34,340,14,ES_AUTOHSCROLL
-    PUSHBUTTON      "URL",IDC_STREAM_TAB_URL,8,53,48,14
-    PUSHBUTTON      "Information (i)",IDC_STREAM_TAB_INFO,60,53,68,14
-    PUSHBUTTON      "Advanced",IDC_STREAM_TAB_ADV,132,53,54,14
-    PUSHBUTTON      "Bar / HUD",IDC_STREAM_TAB_HUD,190,53,56,14
-    GROUPBOX        "Connection & Auto-Detection",IDC_STREAM_PANEL_BOX,8,71,340,169
-    LTEXT           "",IDC_STREAM_VALIDATION_TEXT,16,84,324,14
-    LTEXT           "Ready. Paste a direct media URL above to auto-detect name, tracks, speed, and hot-start.",IDC_STREAM_STATUS_TEXT,16,100,324,108
-    LTEXT           "Security: Signed URLs, tokens, and headers stay in RAM only. Logs redact credentials.",IDC_STREAM_SECURITY_NOTE,16,214,324,18
-    LTEXT           "Auto-detected from URL & container headers (Avg Mbps = Size*8/Duration/1e6).",IDC_STREAM_INFO_EXPLAIN,16,82,324,10
-    LTEXT           "Movie / Name:",IDC_STREAM_INFO_TITLE_LABEL,16,94,72,10
-    RTEXT           "Waiting for URL",IDC_STREAM_INFO_TITLE_VAL,90,94,250,10
-    LTEXT           "File size:",IDC_STREAM_INFO_SIZE_LABEL,16,105,72,10
-    RTEXT           "Waiting for URL",IDC_STREAM_INFO_SIZE_VAL,90,105,250,10
-    LTEXT           "Duration:",IDC_STREAM_INFO_DUR_LABEL,16,116,72,10
-    RTEXT           "Waiting for URL",IDC_STREAM_INFO_DUR_VAL,90,116,250,10
-    LTEXT           "Format / Video:",IDC_STREAM_INFO_FMT_LABEL,16,127,72,10
-    RTEXT           "-",IDC_STREAM_INFO_FMT_VAL,90,127,250,10
-    LTEXT           "Audio tracks:",IDC_STREAM_INFO_AUDIO_LABEL,16,139,72,10
-    EDITTEXT        IDC_STREAM_INFO_AUDIO_VAL,90,138,250,20,ES_MULTILINE | ES_READONLY | ES_AUTOVSCROLL | WS_VSCROLL | NOT WS_TABSTOP
-    LTEXT           "Subtitles:",IDC_STREAM_INFO_SUBS_LABEL,16,161,72,10
-    EDITTEXT        IDC_STREAM_INFO_SUBS_VAL,90,160,250,20,ES_MULTILINE | ES_READONLY | ES_AUTOVSCROLL | WS_VSCROLL | NOT WS_TABSTOP
-    LTEXT           "Headroom:",IDC_STREAM_HEADROOM_LABEL,16,184,58,10
-    COMBOBOX        IDC_STREAM_HEADROOM_COMBO,76,182,128,60,CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
-    LTEXT           "Average throughput:",IDC_STREAM_INFO_AVG_LABEL,16,197,92,10
-    RTEXT           "-",IDC_STREAM_INFO_AVG_VAL,112,197,228,10
-    LTEXT           "Suggested target:",IDC_STREAM_INFO_TARGET_LABEL,16,207,92,10
-    RTEXT           "-",IDC_STREAM_INFO_TARGET_VAL,112,207,228,10
-    LTEXT           "Server range support:",IDC_STREAM_INFO_RANGE_LABEL,16,217,92,10
-    RTEXT           "Not probed yet",IDC_STREAM_INFO_RANGE_VAL,112,217,228,10
-    LTEXT           "Paste a direct media URL to auto-detect stream metrics.",IDC_STREAM_INFO_FOOTNOTE,16,228,324,9
-    LTEXT           "Authorization header:",IDC_STREAM_AUTH_LABEL,16,86,100,10
-    EDITTEXT        IDC_STREAM_AUTH_EDIT,16,97,324,14,ES_AUTOHSCROLL | ES_PASSWORD
-    LTEXT           "Extra header (Cookie / custom):",IDC_STREAM_HEADERS_LABEL,16,116,140,10
-    EDITTEXT        IDC_STREAM_HEADERS_EDIT,16,127,324,14,ES_AUTOHSCROLL | ES_PASSWORD
-    LTEXT           "Held in session memory only. Never saved to disk; stripped on cross-origin redirects.",IDC_STREAM_ADV_NOTE,16,214,324,18
-    CONTROL         "Show telemetry bar in top-right corner",IDC_STREAM_HUD_SHOW,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,16,86,320,11
-    CONTROL         "Download speed (DL Mbps & MB/s)",IDC_STREAM_HUD_DL,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,16,104,320,11
-    CONTROL         "Pre-buffer ahead (Fwd MB & time)",IDC_STREAM_HUD_FWD,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,16,120,320,11
-    CONTROL         "Ping latency (ms)",IDC_STREAM_HUD_PING,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,16,136,320,11
-    CONTROL         "Upload speed (UL KB/s)",IDC_STREAM_HUD_UL,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,16,152,320,11
-    CONTROL         "Buffer RAM total (Buf MB)",IDC_STREAM_HUD_BUF,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,16,168,320,11
-    PUSHBUTTON      "Select All",IDC_STREAM_HUD_ALL,16,188,68,14
-    PUSHBUTTON      "Hide All",IDC_STREAM_HUD_HIDE,90,188,68,14
-    LTEXT           "Changes update the top-right bar immediately and are saved across sessions.",IDC_STREAM_HUD_NOTE,16,214,324,18
-    LTEXT           "Ping: -- | DL: 0.0 Mbps",IDC_STREAM_LIVE_RX,8,245,166,10
-    LTEXT           "UL: 0.0 KB/s | Buf: 0.0 MB",IDC_STREAM_LIVE_TX,178,245,170,10
-    PUSHBUTTON      "Stop Stream",IDC_STREAM_STOP_BTN,8,257,58,14,WS_DISABLED
-    PUSHBUTTON      "Open File...",IDC_STREAM_OPEN_FILE_BTN,70,257,58,14
-    DEFPUSHBUTTON   "Play",IDOK,242,257,50,14,WS_DISABLED
-    PUSHBUTTON      "Cancel",IDCANCEL,298,257,50,14
+    ICON            IDR_MAINFRAME,IDC_MAINFRAME_ICON,8,7,21,20
+    LTEXT           "MPC-PE — Open Media && Stream",IDC_STREAM_HEADER_TITLE,36,7,196,10
+    CONTROL         "By @code_ec (<a>t.me/code_ec</a>)",IDC_STREAM_CREDIT_LINK,"SysLink",WS_TABSTOP,244,7,138,10
+    LTEXT           "Paste a URL, multi-link paragraph, SMB/RTSP/SRT stream, or open any local video / archive / .txt list.",IDC_STREAM_HEADER_SUB,36,18,346,10
+    EDITTEXT        IDC_STREAM_URL_EDIT,8,31,304,24,ES_MULTILINE | ES_AUTOVSCROLL | WS_VSCROLL
+    PUSHBUTTON      "Open File...",IDC_STREAM_TOP_OPEN_FILE_BTN,316,31,66,24
+    PUSHBUTTON      "URL / File",IDC_STREAM_TAB_URL,8,59,62,14
+    PUSHBUTTON      "Queue (0)",IDC_STREAM_TAB_QUEUE,74,59,74,14
+    PUSHBUTTON      "Not Playable (0)",IDC_STREAM_TAB_FAILED,152,59,88,14
+    PUSHBUTTON      "Stream Info (i)",IDC_STREAM_TAB_INFO,244,59,74,14
+    PUSHBUTTON      "Headers",IDC_STREAM_TAB_ADV,322,59,60,14
+    GROUPBOX        "Open Media && Stream Connection",IDC_STREAM_PANEL_BOX,8,76,374,162
+    LTEXT           "",IDC_STREAM_VALIDATION_TEXT,16,88,358,14
+    LTEXT           "Ready. Click Open File... for local media/archives, or paste a direct video URL, YouTube/Twitch link, or link list.",IDC_STREAM_STATUS_TEXT,16,104,358,82
+    CONTROL         "Use bundled yt-dlp for YouTube, Twitch, and web streams",IDC_STREAM_YTDLP_CHK,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,16,192,250,11
+    PUSHBUTTON      "Scan Links",IDC_STREAM_SCAN_BTN,276,190,98,14
+    LTEXT           "Security: Signed URLs stay in RAM only. Themes, Seek steps, Telemetry && Audio DSP live in Options (O).",IDC_STREAM_SECURITY_NOTE,16,210,358,20
+    LTEXT           "Verified playable videos (Ctrl+Shift+N switches next during playback):",IDC_STREAM_QUEUE_HDR,16,88,358,10
+    LISTBOX         IDC_STREAM_QUEUE_LIST,16,100,358,106,LBS_NOTIFY | LBS_NOINTEGRALHEIGHT | WS_VSCROLL | WS_BORDER | WS_TABSTOP
+    PUSHBUTTON      "Play Selected",IDC_STREAM_QUEUE_PLAY_BTN,16,212,74,14
+    PUSHBUTTON      "Refresh All",IDC_STREAM_QUEUE_REFRESH_BTN,94,212,68,14
+    LTEXT           "No links scanned yet.",IDC_STREAM_QUEUE_STATUS,168,214,206,12
+    LTEXT           "Sorted by most recently expired first (locked - no sort changes):",IDC_STREAM_FAILED_HDR,16,88,358,10
+    LISTBOX         IDC_STREAM_FAILED_LIST,16,100,358,76,LBS_NOTIFY | LBS_NOINTEGRALHEIGHT | WS_VSCROLL | WS_BORDER | WS_TABSTOP
+    EDITTEXT        IDC_STREAM_FAILED_DETAIL,16,180,358,38,ES_MULTILINE | ES_READONLY | ES_AUTOVSCROLL | WS_VSCROLL | NOT WS_TABSTOP
+    LTEXT           "Select a failed or expired link above to inspect its exact error.",IDC_STREAM_FAILED_STATUS,16,222,358,10
+    LTEXT           "Auto-detected from URL && container headers (Avg Mbps = Size*8/Duration/1e6).",IDC_STREAM_INFO_EXPLAIN,16,87,358,10
+    LTEXT           "Movie / Name:",IDC_STREAM_INFO_TITLE_LABEL,16,98,72,10
+    RTEXT           "Waiting for URL",IDC_STREAM_INFO_TITLE_VAL,90,98,284,10
+    LTEXT           "File size:",IDC_STREAM_INFO_SIZE_LABEL,16,109,72,10
+    RTEXT           "Waiting for URL",IDC_STREAM_INFO_SIZE_VAL,90,109,284,10
+    LTEXT           "Duration:",IDC_STREAM_INFO_DUR_LABEL,16,120,72,10
+    RTEXT           "Waiting for URL",IDC_STREAM_INFO_DUR_VAL,90,120,284,10
+    LTEXT           "Format / Video:",IDC_STREAM_INFO_FMT_LABEL,16,131,72,10
+    RTEXT           "-",IDC_STREAM_INFO_FMT_VAL,90,131,284,10
+    LTEXT           "Audio tracks:",IDC_STREAM_INFO_AUDIO_LABEL,16,142,72,10
+    EDITTEXT        IDC_STREAM_INFO_AUDIO_VAL,90,141,284,18,ES_MULTILINE | ES_READONLY | ES_AUTOVSCROLL | WS_VSCROLL | NOT WS_TABSTOP
+    LTEXT           "Subtitles:",IDC_STREAM_INFO_SUBS_LABEL,16,162,72,10
+    EDITTEXT        IDC_STREAM_INFO_SUBS_VAL,90,161,284,18,ES_MULTILINE | ES_READONLY | ES_AUTOVSCROLL | WS_VSCROLL | NOT WS_TABSTOP
+    LTEXT           "Headroom:",IDC_STREAM_HEADROOM_LABEL,16,183,58,10
+    COMBOBOX        IDC_STREAM_HEADROOM_COMBO,76,181,128,60,CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
+    LTEXT           "Average throughput:",IDC_STREAM_INFO_AVG_LABEL,16,196,92,10
+    RTEXT           "-",IDC_STREAM_INFO_AVG_VAL,112,196,262,10
+    LTEXT           "Suggested target:",IDC_STREAM_INFO_TARGET_LABEL,16,206,92,10
+    RTEXT           "-",IDC_STREAM_INFO_TARGET_VAL,112,206,262,10
+    LTEXT           "Server range support:",IDC_STREAM_INFO_RANGE_LABEL,16,216,92,10
+    RTEXT           "Not probed yet",IDC_STREAM_INFO_RANGE_VAL,112,216,262,10
+    LTEXT           "Paste a direct media URL to auto-detect stream metrics.",IDC_STREAM_INFO_FOOTNOTE,16,226,358,9
+    LTEXT           "Authorization header:",IDC_STREAM_AUTH_LABEL,16,92,100,10
+    EDITTEXT        IDC_STREAM_AUTH_EDIT,16,104,358,14,ES_AUTOHSCROLL | ES_PASSWORD
+    LTEXT           "Extra header (Cookie / custom):",IDC_STREAM_HEADERS_LABEL,16,124,140,10
+    EDITTEXT        IDC_STREAM_HEADERS_EDIT,16,136,358,14,ES_AUTOHSCROLL | ES_PASSWORD
+    LTEXT           "Held in session memory only. Never saved to disk; stripped automatically on cross-origin redirects.",IDC_STREAM_ADV_NOTE,16,210,358,20
+    LTEXT           "Ping: -- | DL: 0.0 Mbps",IDC_STREAM_LIVE_RX,8,242,184,10
+    LTEXT           "UL: 0.0 KB/s | Buf: 0.0 MB",IDC_STREAM_LIVE_TX,196,242,186,10
+    PUSHBUTTON      "Stop",IDC_STREAM_STOP_BTN,8,255,40,14,WS_DISABLED
+    PUSHBUTTON      "Open File...",IDC_STREAM_OPEN_FILE_BTN,52,255,54,14
+    PUSHBUTTON      "Settings (O)...",IDC_STREAM_BOTTOM_OPTS_BTN,110,255,58,14
+    PUSHBUTTON      "Updates",IDC_STREAM_CHECK_UPDATE_BTN,172,255,44,14
+    DEFPUSHBUTTON   "Play",IDOK,234,255,46,14,WS_DISABLED
+    PUSHBUTTON      "Apply",IDC_STREAM_APPLY_BTN,284,255,46,14,WS_DISABLED
+    PUSHBUTTON      "Close",IDCANCEL,334,255,48,14
 END
 
 
@@ -1844,6 +1896,24 @@ BEGIN
     END
     MENUITEM "&Navigate",                   ID_SUBMENU_NAVIGATE_MAIN
     MENUITEM "F&avorites",                  ID_SUBMENU_FAVORITES_MAIN
+    POPUP "&MPC-PE"
+    BEGIN
+        MENUITEM "Open Media && &Stream...\tCtrl+O", ID_FILE_OPENSTREAM
+        MENUITEM "Command &Palette...\tCtrl+K", ID_PE_COMMAND_PALETTE
+        MENUITEM SEPARATOR
+        MENUITEM "Export Lossless A-B &Clip...", ID_PE_TOOL_CLIP_AB
+        MENUITEM "Subtitles: Clean [&SDH] Tags...", ID_PE_TOOL_SUB_SDH
+        MENUITEM "Subtitles: Resync 25 -> 23.976 fps...", ID_PE_TOOL_SUB_25_23976
+        MENUITEM "Subtitles: Resync 23.976 -> 25 fps...", ID_PE_TOOL_SUB_23976_25
+        MENUITEM SEPARATOR
+        MENUITEM "Playlist: Sort Series &Naturally", ID_PE_TOOL_SORT_SERIES
+        MENUITEM "Playlist: &Import && Sort M3U/PLS/XSPF...", ID_PE_TOOL_IMPORT_PLAYLIST
+        MENUITEM SEPARATOR
+        MENUITEM "&GPU Hardware Decoder Report...", ID_PE_TOOL_GPU_REPORT
+        MENUITEM "&Restore Local Watch-Later State", ID_PE_TOOL_WATCH_LATER
+        MENUITEM "MPC-PE &Settings...\tO",      ID_PE_TOOL_OPTIONS
+        MENUITEM "Check Signed &Updates...",    ID_HELP_CHECKFORUPDATE
+    END
     POPUP "&Help"
     BEGIN
         MENUITEM "&Home Page",                  ID_HELP_HOMEPAGE
@@ -2100,6 +2170,24 @@ BEGIN
         END
         MENUITEM "&Navigate",                   ID_SUBMENU_NAVIGATE
         MENUITEM "Favo&rites",                  ID_SUBMENU_FAVORITES
+        POPUP "&MPC-PE"
+        BEGIN
+            MENUITEM "Open Media && &Stream...\tCtrl+O", ID_FILE_OPENSTREAM
+            MENUITEM "Command &Palette...\tCtrl+K", ID_PE_COMMAND_PALETTE
+            MENUITEM SEPARATOR
+            MENUITEM "Export Lossless A-B &Clip...", ID_PE_TOOL_CLIP_AB
+            MENUITEM "Subtitles: Clean [&SDH] Tags...", ID_PE_TOOL_SUB_SDH
+            MENUITEM "Subtitles: Resync 25 -> 23.976 fps...", ID_PE_TOOL_SUB_25_23976
+            MENUITEM "Subtitles: Resync 23.976 -> 25 fps...", ID_PE_TOOL_SUB_23976_25
+            MENUITEM SEPARATOR
+            MENUITEM "Playlist: Sort Series &Naturally", ID_PE_TOOL_SORT_SERIES
+            MENUITEM "Playlist: &Import && Sort M3U/PLS/XSPF...", ID_PE_TOOL_IMPORT_PLAYLIST
+            MENUITEM SEPARATOR
+            MENUITEM "&GPU Hardware Decoder Report...", ID_PE_TOOL_GPU_REPORT
+            MENUITEM "&Restore Local Watch-Later State", ID_PE_TOOL_WATCH_LATER
+            MENUITEM "MPC-PE &Settings...\tO",      ID_PE_TOOL_OPTIONS
+            MENUITEM "Check Signed &Updates...",    ID_HELP_CHECKFORUPDATE
+        END
         POPUP "&Help"
         BEGIN
             MENUITEM "&Home Page",                  ID_HELP_HOMEPAGE
@@ -2412,7 +2500,7 @@ END
 
 STRINGTABLE
 BEGIN
-    IDR_MAINFRAME           "MPC-BE"
+    IDR_MAINFRAME           "MPC-PE"
 END
 
 STRINGTABLE
@@ -2610,7 +2698,7 @@ END
 
 STRINGTABLE
 BEGIN
-    AFX_IDS_APP_TITLE       "MPC-BE"
+    AFX_IDS_APP_TITLE       "MPC-PE"
 END
 
 STRINGTABLE
@@ -2654,6 +2742,7 @@ BEGIN
     IDD_PPAGEEXTERNALFILTERS "External Filters"
     IDD_PPAGEFILTERSPRIORITY "External Filters::Priority"
     IDD_PPAGEMISC           "Miscellaneous"
+    IDD_PPAGEMPCPE          "MPC-PE (Pink Edition)"
 END
 
 STRINGTABLE
@@ -2716,7 +2805,7 @@ BEGIN
     IDS_CM_INTENT_SATURATION "Saturation"
     IDS_CM_INTENT_ABSOLUTECM "Absolute Colorimetric"
     IDS_WEBUI_DISABLED_PREVIEW_MSG 
-                            "Preview is currently disabled. You can enable it in MPC-BE's options."
+                            "Preview is currently disabled. You can enable it in MPC-PE's options."
 END
 
 STRINGTABLE
@@ -2765,7 +2854,7 @@ BEGIN
                             "Disabling this option will prevent the subtitles from blinking but it may cause the video renderer to skip some video frames."
     IDC_CHECK_SPCANIMWITHBUFFER 
                             "Allows subtitle animation when using a subpicture buffer larger than 0. Disabling this option will lower CPU usage. Also disable if you experience flashing subtitles."
-    IDC_BUTTON_EXT_SET      "After clicking this button, the checked state of the format group will reflect the actual file association for MPC-BE. A newly added extension will usually make it grayed, so don't forget to check it again before closing this dialog!"
+    IDC_BUTTON_EXT_SET      "After clicking this button, the checked state of the format group will reflect the actual file association for MPC-PE. A newly added extension will usually make it grayed, so don't forget to check it again before closing this dialog!"
 END
 
 STRINGTABLE
@@ -2963,9 +3052,9 @@ BEGIN
     IDS_MENU_VIDEO_ANGLE    "Video Ang&le"
     IDS_RESET_SETTINGS      "Reset settings"
     IDS_RESET_SETTINGS_WARNING 
-                            "Are you sure you want to restore MPC-BE to its default settings?\nBe warned that ALL your current settings will be lost!"
+                            "Are you sure you want to restore MPC-PE to its default settings?\nBe warned that ALL your current settings will be lost!"
     IDS_RESET_SETTINGS_MUTEX 
-                            "Please close all instances of MPC-BE so that the default settings can be restored."
+                            "Please close all instances of MPC-PE so that the default settings can be restored."
     IDS_EXPORT_SETTINGS     "Export settings"
     IDS_EXPORT_SETTINGS_WARNING 
                             "Some changes have not been saved yet.\nDo you want to save them before exporting?"
@@ -3198,10 +3287,10 @@ STRINGTABLE
 BEGIN
     IDS_ZOOM_AUTOFIT        "Auto fit"
     IDS_ZOOM_AUTOFITLARGE   "Auto fit (larger only)"
-    IDS_ADD_TO_PLAYLIST     "Add to MPC-BE Playlist"
-    IDS_OPEN_WITH_MPC       "Play with MPC-BE"
+    IDS_ADD_TO_PLAYLIST     "Add to MPC-PE Playlist"
+    IDS_OPEN_WITH_MPC       "Play with MPC-PE"
     IDS_CANNOT_CHANGE_FORMAT 
-                            "MPC-BE has not enough privileges to change files formats associations. Please click on ""Modify"" button to get administrator rights."
+                            "MPC-PE has not enough privileges to change files formats associations. Please click on ""Modify"" button to get administrator rights."
     IDS_APP_DESCRIPTION     "One of the most powerful, configurable multimedia players for Windows operating system. Originaly made by a Hungarian developer known as Gabest, this version has additional features such as exclusive fullscreen mode and better support for Windows Vista/7."
     IDS_MAINFRM_12          "channel"
     IDS_MAINFRM_13          "channels"
@@ -3245,7 +3334,7 @@ BEGIN
     IDS_ADDTOPLS_FROMDIR_SIMILAR "similar files from folder"
     IDS_ADDTOPLS_FROMDIR_ALL "all files from folder"
     IDS_EXCLUSIVE_FS_WARNING 
-                            "This option is designed to avoid tearing. However, it will also prevent MPC-BE from displaying the context menu and any dialog box during playback.\n\nTo exit the exclusive full screen, use the keys: Alt+Enter, Ctrl+Enter or Ctrl+C.\n\nDo you really want to activate this option?"
+                            "This option is designed to avoid tearing. However, it will also prevent MPC-PE from displaying the context menu and any dialog box during playback.\n\nTo exit the exclusive full screen, use the keys: Alt+Enter, Ctrl+Enter or Ctrl+C.\n\nDo you really want to activate this option?"
     IDS_MAINFRM_139         "Sub delay: %ld ms"
     IDS_AG_TITLE2           "Title: %02d/%02d"
     IDS_THUMB_ROWNUMBER     "Rows:"
@@ -3316,7 +3405,7 @@ BEGIN
     IDS_GAIN_OSD            "Gain: %+.1f dB"
     IDS_BALANCE_OSD         "Balance: %s"
     IDS_FULLSCREENMONITOR_CURRENT "Current"
-    IDS_MPC_CRASH           "MPC-BE terminated unexpectedly. To help us fix this problem, please send this file '%s' to our bug tracker.\n\nDo you want to open the folder containing the minidump file and visit the bug tracker now?"
+    IDS_MPC_CRASH           "MPC-PE terminated unexpectedly. To help us fix this problem, please send this file '%s' to our bug tracker.\n\nDo you want to open the folder containing the minidump file and visit the bug tracker now?"
     IDS_MPC_MINIDUMP_FAIL   "Failed to create dump file to '%s' (error %d)"
     IDS_MAINFRM_DIR_TITLE   "Select Directory"
     IDS_MAINFRM_DIR_CHECK   "Include subdirectories"
@@ -3374,7 +3463,7 @@ BEGIN
     IDS_AG_REMOVING         "Removing: "
     IDS_MAINFRM_134         "WARNING: CMainFrame::CloseMedia() called twice or more\n"
     IDS_MAINFRM_135         "CRITICAL ERROR: !!! Must kill opener thread !!!"
-    IDS_MAINFRM_136         "MPC-BE Exclusive Fullscreen"
+    IDS_MAINFRM_136         "MPC-PE Exclusive Fullscreen"
     IDS_MAINFRM_137         "Unknown format"
     IDS_MAINFRM_138         "Sub shift: %ld ms"
     IDS_VOLUME_GAIN_INC     "Volume gain increase"
@@ -3404,7 +3493,7 @@ END
 
 STRINGTABLE
 BEGIN
-    IDS_CMD_USAGE           "Usage: mpc-be.exe ""pathname"" [switches]"
+    IDS_CMD_USAGE           "Usage: mpc-pe64.exe ""pathname"" [switches]"
     IDS_CMD_PATHNAME        """pathname""\tThe main file or directory to be loaded (wildcards\nallowed)"
     IDS_CMD_HELP            "/help /h /?\tShow help about command line switches"
     IDS_CMD_DUB             "/dub ""dubname""\tLoad an additional audio file"
@@ -3849,7 +3938,7 @@ BEGIN
     IDS_UPDATE_ERROR_DATA   "The update server gives the wrong data.\n\nPlease try later."
     IDS_USING_NEWER_VERSION "You are already using the latest version %s."
     IDS_NEW_UPDATE_AVAILABLE 
-                            "A new version %s is available.\n\nDo you want to visit MPC-BE's website to download it?"
+                            "A new version %s is available.\n\nDo you want to visit MPC-PE's release page to download it?"
     IDS_UPDATE_ERROR_CONNECT 
                             "Update server not found.\n\nPlease check your internet connection or try again later."
     IDS_UPDATE_CLOSE        "&Close"

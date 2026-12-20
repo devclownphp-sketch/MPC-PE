@@ -1,0 +1,17 @@
+[package]
+name = "pe-palette"
+version = "0.1.0"
+edition = "2024"
+license = "GPL-3.0-only"
+description = "Command palette fuzzy action filter and Shift+I live stats overlay formatter for MPC-PE (Pink Edition)"
+
+[lib]
+name = "pe_palette"
+path = "src/lib.rs"
+
+[dependencies]
+pe-types = { path = "../pe-types" }
+serde = { version = "1", features = ["derive"] }
+
+[dev-dependencies]
+serde_json = "1"

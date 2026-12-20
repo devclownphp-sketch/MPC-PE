@@ -193,7 +193,7 @@ CComPtr<IApplicationAssociationRegistration> CPPageFormats::m_pAAR;
 // TODO: change this along with the root key for settings and the mutex name to
 //       avoid possible risks of conflict with the old MPC (non BE version).
 #ifdef _WIN64
-	#define PROGID L"mpc-be64"
+	#define PROGID L"mpc-pe64"
 #else
 	#define PROGID L"mpc-be"
 #endif // _WIN64

@@ -1,0 +1,14 @@
+[package]
+name = "pe-chapters"
+version = "0.1.0"
+edition = "2024"
+license = "GPL-3.0-only"
+description = "Auto intro, recap, credits, and sponsor chapter skip engine for MPC-PE (Pink Edition)"
+
+[lib]
+name = "pe_chapters"
+path = "src/lib.rs"
+
+[dependencies]
+pe-types = { path = "../pe-types" }
+serde = { version = "1", features = ["derive"] }

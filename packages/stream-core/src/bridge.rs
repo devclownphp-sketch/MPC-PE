@@ -13,10 +13,11 @@ use hyper_util::rt::TokioIo;
 use tokio::net::TcpListener;
 use tokio::sync::{Semaphore, mpsc, watch};
 
+use crate::container_probe::PINNED_HEAD_BYTES;
 use crate::error::StreamError;
 use crate::logger::log_action;
 use crate::range::{ByteRange, parse_http_range_header};
-use crate::session::StreamSession;
+use crate::session::{METADATA_EPOCH_GUARD_DISTANCE, ReadRole, StreamSession};
 use crate::url_policy::redact_bridge_path;
 
 type BoxedBody = Box<dyn Body<Data = Bytes, Error = std::io::Error> + Send + Unpin>;
@@ -36,10 +37,10 @@ impl Body for ChannelBody {
     ) -> Poll<Option<Result<Frame<Self::Data>, Self::Error>>> {
         match Pin::new(&mut self.rx).poll_recv(cx) {
             Poll::Ready(Some(Ok(frame))) => {
-                if let Some(rem) = self.remaining.as_mut() {
-                    if let Some(data) = frame.data_ref() {
-                        *rem = rem.saturating_sub(data.len() as u64);
-                    }
+                if let Some(rem) = self.remaining.as_mut()
+                    && let Some(data) = frame.data_ref()
+                {
+                    *rem = rem.saturating_sub(data.len() as u64);
                 }
                 Poll::Ready(Some(Ok(frame)))
             }
@@ -99,6 +100,11 @@ pub struct LocalBridge {
     state: Arc<BridgeState>,
     shutdown_rx: watch::Receiver<bool>,
     join_handle: Option<tokio::task::JoinHandle<()>>,
+    shm_mapping_name: Option<String>,
+    #[cfg(windows)]
+    shm_stop: Option<pe_shm_win::WinShmStopSignal>,
+    #[cfg(windows)]
+    shm_thread: Option<std::thread::JoinHandle<()>>,
 }
 
 impl LocalBridge {
@@ -182,11 +188,127 @@ impl LocalBridge {
             }
         });
 
+        let mut shm_mapping_name = None;
+        #[cfg(windows)]
+        let mut shm_stop = None;
+        #[cfg(windows)]
+        let mut shm_thread = None;
+
+        #[cfg(windows)]
+        if let Some(total_len) = state.session.metadata().content_length
+            && total_len > 0
+            && state.session.metadata().is_seekable
+            && state.session.metadata().range_verified
+            && let Ok(mut server) = pe_shm_win::WinShmServer::create(
+                &state.stream_token,
+                total_len,
+                pe_shm_bridge::DEFAULT_SHM_SLAB_BYTES,
+                true,
+            )
+        {
+            shm_mapping_name = Some(server.names().mapping.clone());
+            shm_stop = Some(server.stop_handle());
+            let rt_handle = tokio::runtime::Handle::current();
+            let shm_session = state.session.clone();
+            let shm_shutdown = state.shutdown_tx.subscribe();
+            let t_handle = std::thread::spawn(move || {
+                let mut active_epoch: u64 = 0;
+                let mut last_end: u64 = 0;
+                loop {
+                    if *shm_shutdown.borrow() || shm_session.is_cancelled() {
+                        break;
+                    }
+                    let res = server.serve_next(50, |req_off, dst| {
+                        if *shm_shutdown.borrow() || shm_session.is_cancelled() {
+                            return Err(pe_shm_bridge::ShmError::Closed);
+                        }
+                        let is_meta = shm_session.is_metadata_head_or_tail_offset(req_off);
+                        let is_seq = last_end > 0
+                            && req_off >= last_end
+                            && req_off <= last_end.saturating_add(8 * 1024 * 1024);
+                        for attempt in 0..3u8 {
+                            if *shm_shutdown.borrow() || shm_session.is_cancelled() {
+                                return Err(pe_shm_bridge::ShmError::Closed);
+                            }
+                            let role = if is_meta || attempt == 2 {
+                                ReadRole::Probe
+                            } else {
+                                if active_epoch == 0
+                                    || !is_seq
+                                    || !shm_session.is_playback_epoch_current(active_epoch)
+                                {
+                                    active_epoch = shm_session.begin_playback_epoch();
+                                }
+                                ReadRole::Playback {
+                                    epoch: active_epoch,
+                                }
+                            };
+                            let read_len = if shm_session.is_range_cached(req_off, dst.len() as u64)
+                            {
+                                dst.len()
+                            } else {
+                                dst.len().min(512 * 1024)
+                            };
+                            let mut cancel_watch = shm_shutdown.clone();
+                            let read_res = rt_handle.block_on(async {
+                                tokio::select! {
+                                    biased;
+                                    _ = cancel_watch.wait_for(|&v| v) => Err(StreamError::Cancelled),
+                                    r = shm_session.read_range_with_role(req_off, read_len as u64, role) => r,
+                                }
+                            });
+                            match read_res {
+                                Ok(bytes) => {
+                                    let n = bytes.len().min(dst.len());
+                                    dst[..n].copy_from_slice(&bytes[..n]);
+                                    if !is_meta {
+                                        last_end = req_off.saturating_add(n as u64);
+                                    }
+                                    return Ok(n);
+                                }
+                                Err(StreamError::Cancelled) => {
+                                    if *shm_shutdown.borrow() || shm_session.is_cancelled() {
+                                        return Err(pe_shm_bridge::ShmError::Closed);
+                                    }
+                                    active_epoch = shm_session.begin_playback_epoch();
+                                    continue;
+                                }
+                                Err(e) => {
+                                    log_action(
+                                        "shm",
+                                        &format!(
+                                            "read error off={req_off} len={read_len}: {e}"
+                                        ),
+                                    );
+                                    return Err(pe_shm_bridge::ShmError::OutOfBounds);
+                                }
+                            }
+                        }
+                        Err(pe_shm_bridge::ShmError::OutOfBounds)
+                    });
+                    if matches!(res, Err(pe_shm_bridge::ShmError::Closed)) {
+                        break;
+                    }
+                }
+                server.mark_closed();
+            });
+            shm_thread = Some(t_handle);
+        }
+
         Ok(Self {
             state,
             shutdown_rx,
             join_handle: Some(join_handle),
+            shm_mapping_name,
+            #[cfg(windows)]
+            shm_stop,
+            #[cfg(windows)]
+            shm_thread,
         })
+    }
+
+    pub fn shm_mapping_name(&self) -> Option<&str> {
+        self.shm_mapping_name.as_deref()
     }
 
     pub fn bridge_url(&self) -> String {
@@ -223,6 +345,18 @@ impl LocalBridge {
     pub async fn shutdown(mut self) {
         let _ = self.state.shutdown_tx.send(true);
         self.state.session.cancel();
+        #[cfg(windows)]
+        {
+            if let Some(sig) = self.shm_stop.take() {
+                sig.signal_stop();
+            }
+            if let Some(th) = self.shm_thread.take() {
+                let _ = tokio::task::spawn_blocking(move || {
+                    let _ = th.join();
+                })
+                .await;
+            }
+        }
         if let Some(handle) = self.join_handle.take() {
             let _ = handle.await;
         }
@@ -272,16 +406,18 @@ async fn handle_request(state: Arc<BridgeState>, req: Request<Incoming>) -> Resp
         return text_response(StatusCode::METHOD_NOT_ALLOWED, "method not allowed");
     }
 
-    let range_info = req
-        .headers()
-        .get(http::header::RANGE)
-        .and_then(|v| v.to_str().ok())
-        .unwrap_or("none");
-    let ua_info = req
-        .headers()
-        .get(http::header::USER_AGENT)
-        .and_then(|v| v.to_str().ok())
-        .unwrap_or("-");
+    let range_info = sanitize_log_header(
+        req.headers()
+            .get(http::header::RANGE)
+            .and_then(|v| v.to_str().ok())
+            .unwrap_or("none"),
+    );
+    let ua_info = sanitize_log_header(
+        req.headers()
+            .get(http::header::USER_AGENT)
+            .and_then(|v| v.to_str().ok())
+            .unwrap_or("-"),
+    );
     log_action(
         "bridge",
         &format!(
@@ -323,6 +459,15 @@ fn handle_control_status(state: &BridgeState, headers: &HeaderMap) -> Response<B
     }
 }
 
+const MAX_THROTTLE_BPS: u64 = 10_000_000_000;
+
+fn sanitize_log_header(raw: &str) -> String {
+    raw.chars()
+        .map(|c| if c.is_control() { ' ' } else { c })
+        .take(200)
+        .collect()
+}
+
 fn handle_control_throttle(
     state: &BridgeState,
     query: Option<&str>,
@@ -337,16 +482,29 @@ fn handle_control_throttle(
     }
 
     let mut bps_opt: Option<u64> = None;
-    if let Some(q) = query {
-        for pair in q.split('&') {
-            if let Some((k, v)) = pair.split_once('=') {
-                if k == "bps" {
-                    if let Ok(parsed) = v.trim().parse::<u64>() {
-                        bps_opt = Some(parsed);
-                    }
-                }
-            }
+    let Some(q) = query.filter(|s| !s.is_empty()) else {
+        return text_response(
+            StatusCode::BAD_REQUEST,
+            "missing or invalid bps query parameter",
+        );
+    };
+    for pair in q.split('&') {
+        let Some((k, v)) = pair.split_once('=') else {
+            return text_response(StatusCode::BAD_REQUEST, "malformed query parameter");
+        };
+        if k != "bps" || bps_opt.is_some() {
+            return text_response(
+                StatusCode::BAD_REQUEST,
+                "unexpected or duplicate query parameter",
+            );
         }
+        let Ok(parsed) = v.trim().parse::<u64>() else {
+            return text_response(StatusCode::BAD_REQUEST, "invalid bps value");
+        };
+        if parsed > MAX_THROTTLE_BPS {
+            return text_response(StatusCode::BAD_REQUEST, "bps exceeds maximum allowed cap");
+        }
+        bps_opt = Some(parsed);
     }
     let Some(bps) = bps_opt else {
         return text_response(
@@ -547,27 +705,91 @@ async fn serve_stream_request(
             .unwrap_or_else(|_| text_response(StatusCode::INTERNAL_SERVER_ERROR, "err"));
     }
 
-    let (tx, rx) = mpsc::channel::<Result<Frame<Bytes>, std::io::Error>>(1);
+    let is_probe_req = known_len.is_some_and(|l| l <= 2 * 1024 * 1024);
+    let is_meta_offset = is_seekable
+        && state
+            .session
+            .is_metadata_head_or_tail_offset(serve_range.start);
+    let is_meta_head_open =
+        is_meta_offset && !is_probe_req && serve_range.start < PINNED_HEAD_BYTES;
+    let mut role = if is_seekable && (is_probe_req || is_meta_offset) {
+        ReadRole::Probe
+    } else if is_seekable {
+        let epoch = state.session.begin_playback_epoch();
+        ReadRole::Playback { epoch }
+    } else {
+        ReadRole::Playback { epoch: 0 }
+    };
+    let mut playback_epoch_opt = match role {
+        ReadRole::Playback { epoch } if is_seekable => Some(epoch),
+        _ => None,
+    };
+    let mut is_probe_role = matches!(role, ReadRole::Probe);
+    let chan_cap = if is_probe_role { 2 } else { 4 };
+
+    log_action(
+        "bridge",
+        &format!(
+            "role={} meta_guard={} start={} len={:?}",
+            if is_probe_role { "probe" } else { "playback" },
+            is_meta_offset,
+            serve_range.start,
+            known_len
+        ),
+    );
+
+    let (tx, rx) = mpsc::channel::<Result<Frame<Bytes>, std::io::Error>>(chan_cap);
     let session = state.session.clone();
     let mut shutdown_watch = state.shutdown_tx.subscribe();
+    let mut epoch_watch = session.subscribe_playback_epoch();
 
     tokio::spawn(async move {
-        let step: u64 = 512 * 1024;
         let mut cursor = serve_range.start;
+        let mut frame_idx: u64 = 0;
 
         while cursor <= serve_range.end {
             if *shutdown_watch.borrow() || session.is_cancelled() || tx.is_closed() {
                 break;
             }
+            if playback_epoch_opt.is_none()
+                && is_meta_head_open
+                && cursor >= METADATA_EPOCH_GUARD_DISTANCE
+            {
+                let ep = session.begin_playback_epoch();
+                role = ReadRole::Playback { epoch: ep };
+                playback_epoch_opt = Some(ep);
+                is_probe_role = false;
+                epoch_watch = session.subscribe_playback_epoch();
+            }
+            if let Some(ep) = playback_epoch_opt
+                && !session.is_playback_epoch_current(ep)
+            {
+                break;
+            }
+            let step = progressive_step(frame_idx, is_probe_role);
             let remaining = serve_range.end.saturating_sub(cursor).saturating_add(1);
             let req_len = remaining.min(step);
 
             let read_res = tokio::select! {
                 _ = shutdown_watch.changed() => break,
                 _ = tx.closed() => break,
+                _ = async {
+                    if let Some(ep) = playback_epoch_opt {
+                        loop {
+                            if *epoch_watch.borrow() != ep {
+                                break;
+                            }
+                            if epoch_watch.changed().await.is_err() {
+                                std::future::pending::<()>().await;
+                            }
+                        }
+                    } else {
+                        std::future::pending::<()>().await;
+                    }
+                } => break,
                 r = async {
                     if is_seekable {
-                        session.read_range(cursor, req_len).await
+                        session.read_range_with_role(cursor, req_len, role).await
                     } else {
                         session.read_sequential_bridge_range(cursor, req_len).await
                     }
@@ -584,6 +806,10 @@ async fn serve_stream_request(
                         break;
                     }
                     cursor = cursor.saturating_add(got);
+                    frame_idx = frame_idx.saturating_add(1);
+                }
+                Err(StreamError::Cancelled) => {
+                    break;
                 }
                 Err(e) => {
                     log_action(
@@ -607,6 +833,15 @@ async fn serve_stream_request(
         .unwrap_or_else(|_| text_response(StatusCode::INTERNAL_SERVER_ERROR, "err"))
 }
 
+fn progressive_step(frame_idx: u64, is_probe: bool) -> u64 {
+    let base = match frame_idx {
+        0 => 64 * 1024,
+        1 => 256 * 1024,
+        _ => 1024 * 1024,
+    };
+    if is_probe { base.min(256 * 1024) } else { base }
+}
+
 fn authorize_stream_request(state: &BridgeState, path: &str, headers: &HeaderMap) -> bool {
     if let Some(rest) = path.strip_prefix("/s/") {
         let token_part = rest.split('/').next().unwrap_or("");
@@ -614,12 +849,11 @@ fn authorize_stream_request(state: &BridgeState, path: &str, headers: &HeaderMap
             return true;
         }
     }
-    if let Some(tok) = headers.get("x-stream-token").and_then(|v| v.to_str().ok()) {
-        if path == format!("/stream/{}", state.safe_filename)
-            && ct_eq(tok.as_bytes(), state.stream_token.as_bytes())
-        {
-            return true;
-        }
+    if let Some(tok) = headers.get("x-stream-token").and_then(|v| v.to_str().ok())
+        && path == format!("/stream/{}", state.safe_filename)
+        && ct_eq(tok.as_bytes(), state.stream_token.as_bytes())
+    {
+        return true;
     }
     false
 }

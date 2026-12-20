@@ -1,0 +1,12 @@
+pub const PRODUCT_NAME: &str = "MPC-PE";
+pub const PRODUCT_EDITION: &str = "Pink Edition";
+pub const PRODUCT_FULL_NAME: &str = "MPC-PE (Pink Edition)";
+pub const AUTHOR_HANDLE: &str = "@code_ec";
+pub const AUTHOR_URL: &str = "https://t.me/code_ec";
+pub const UPSTREAM_BASE_VERSION: &str = "1.9.3";
+pub const CURRENT_VERSION: &str = "1.9.3.1.2";
+pub const MULTI_PLATFORM_MILESTONE: &str = "x.x.x.2.5";
+pub const PINK_ACCENT_RGB: (u8, u8, u8) = (255, 92, 168);
+pub const PINK_ACCENT_HEX: &str = "#FF5CA8";
+pub const INSTALLER_ASSET_NAME: &str = "MPC-PE-Portable-Setup.exe";
+pub const LEGACY_INSTALLER_ASSET_NAME: &str = "MPC-BE-Stream-Portable-Setup.exe";
